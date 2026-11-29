@@ -102,6 +102,7 @@ in again. Still stuck? [Open an issue](https://github.com/0Reliance/glassy-compa
 - Films of Glassy at work: [glassy.fyi/watch](https://www.glassy.fyi/watch) and [YouTube](https://www.youtube.com/@ZeroReliance).
 - What Glassy is and what it costs: [glassy.fyi](https://www.glassy.fyi).
 - Run Glassy on your own machine: [glassy-selfhost](https://github.com/0Reliance/glassy-selfhost).
+- Things to do with what you save: [self-reliance templates](https://learn.glassy.fyi/templates) and the [skills library](https://github.com/0Reliance/glassy-skills), with the prompt your agent follows for each.
 
 ## For developers and agents
 
