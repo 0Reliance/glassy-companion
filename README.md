@@ -96,6 +96,13 @@ search by meaning use the AI your Glassy is set up with.
 **Something isn't working.** Open the extension's settings and check the server address, then sign
 in again. Still stuck? [Open an issue](https://github.com/0Reliance/glassy-companion/issues).
 
+## Learn and watch
+
+- Step-by-step lessons: [Glassy Capture on Glassy Learn](https://learn.glassy.fyi/tracks/capture).
+- Films of Glassy at work: [glassy.fyi/watch](https://www.glassy.fyi/watch) and [YouTube](https://www.youtube.com/@ZeroReliance).
+- What Glassy is and what it costs: [glassy.fyi](https://www.glassy.fyi).
+- Run Glassy on your own machine: [glassy-selfhost](https://github.com/0Reliance/glassy-selfhost).
+
 ## For developers and agents
 
 - Agents helping someone install or use it: [AGENTS.md](AGENTS.md).
