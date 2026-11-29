@@ -46,4 +46,4 @@ state, so it cannot go out of date.
 
 AGPL-3.0 — see [LICENSE](../LICENSE) for details.
 
-Commercial use requires a separate license from 0Reliance.
+Glassy Capture is a product of Poziverse, LLC. To use it outside the AGPL-3.0, ask at hello@glassy.fyi.

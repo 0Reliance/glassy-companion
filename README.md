@@ -111,4 +111,4 @@ in again. Still stuck? [Open an issue](https://github.com/0Reliance/glassy-compa
 
 ## License
 
-AGPL-3.0. See [LICENSE](LICENSE). Commercial use needs a separate license from 0Reliance.
+AGPL-3.0. See [LICENSE](LICENSE). You may use, change and share it, including for work, as long as any changed version you share or run for others is released under the AGPL-3.0 too. Glassy Capture is a product of Poziverse, LLC; the Glassy name and logo are not covered by the licence.
