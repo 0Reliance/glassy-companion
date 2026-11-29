@@ -48,6 +48,39 @@ changing any browser setting yourself.
 **Hand-back:** which browser and build you prepared, the folder, which Glassy it signs in to,
 whether the test save was found and how you checked, and anything you could not check.
 
+## Update it
+
+**Done when:** the extension reports the newest version and still signs in.
+
+1. Find the newest version: `gh release view --repo 0Reliance/glassy-companion --json tagName -q .tagName`
+   (or https://github.com/0Reliance/glassy-companion/releases/latest). Compare it with the version
+   on their browser's extensions page. If they match, stop: nothing to do.
+2. Download and unzip it **over the same folder** they loaded before (step 3 above), so the
+   browser keeps the same extension and its settings. Check `chrome/manifest.json` carries the new
+   `"version"`.
+3. Hand them one click: on `chrome://extensions` (or the Edge, Brave or Opera page), press the
+   reload arrow on Glassy Capture. Firefox: load the new `.xpi` again as in step 4.
+4. Prove it as in step 6.
+
+## Check what you downloaded
+
+- The unzipped `manifest.json` `"version"` equals the release tag without the `v`.
+- It came from `github.com/0Reliance/glassy-companion/releases`, not a mirror.
+- Its `permissions` and `host_permissions` match the table in
+  [PRIVACY_POLICY.md](PRIVACY_POLICY.md). If they differ, stop and tell the person.
+
+## Remove it
+
+**Done when:** it is gone from the browser, and the person knows what stays.
+
+1. Hand them the click: on the extensions page, **Remove** on Glassy Capture. (Firefox: it leaves
+   when it restarts, or **Remove** on `about:addons`.)
+2. Delete the folder you made (for example `~/glassy-capture`), after asking.
+3. Tell them: removing the extension does not delete what they saved. Everything is in their
+   Glassy, and a save still waiting offline on that browser goes with the extension.
+4. If they gave the extension a key to their Glassy, they can revoke it in Glassy under
+   **Settings → Connections & data → Agent access (MCP)**.
+
 ## Using it alongside them
 
 - What they save is yours to read through Glassy's own tools (your named agent key, the Glassy

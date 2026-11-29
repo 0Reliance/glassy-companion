@@ -46,7 +46,7 @@ What you did NOT test (browsers, server versions, transport variants).
 
 - [ ] Extension + server versions named above
 - [ ] Every observed value came from something you ran, not from memory
-- [ ] You searched [existing issues](../../issues) for duplicates
+- [ ] You searched [existing issues](https://github.com/0Reliance/glassy-companion/issues) for duplicates
 - [ ] You said "no action requested" if this is a situation report, not an ask
 
 ---
