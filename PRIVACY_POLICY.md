@@ -83,7 +83,7 @@ Glassy Capture is not directed at children under 13, and we do not knowingly col
 
 ## Contact
 
-privacy@glassy.fyi
+hello@glassy.fyi
 
 ## Changes
 
