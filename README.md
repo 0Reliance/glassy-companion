@@ -98,6 +98,7 @@ in again. Still stuck? [Open an issue](https://github.com/0Reliance/glassy-compa
 
 ## Learn and watch
 
+- Watch it done, in 80 seconds: [Save anything from the web](https://learn.glassy.fyi/lessons/capture/save-from-the-web).
 - Step-by-step lessons: [Glassy Capture on Glassy Learn](https://learn.glassy.fyi/tracks/capture).
 - Films of Glassy at work: [glassy.fyi/watch](https://www.glassy.fyi/watch) and [YouTube](https://www.youtube.com/@ZeroReliance).
 - What Glassy is and what it costs: [glassy.fyi](https://www.glassy.fyi).
