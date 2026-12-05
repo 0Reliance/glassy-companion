@@ -18,7 +18,7 @@ import {
   ALARM_OFFLINE_SYNC,
 } from '../lib/constants.js'
 import { buildCaptureItem } from '../lib/capturePipeline.js'
-import { startBridge as startObsidianBridge, stopBridge as stopObsidianBridge, isBridgeStarted, recordHeartbeat, checkHeartbeat } from '../lib/obsidianBridge.js'
+import { startBridge as startObsidianBridge, stopBridge as stopObsidianBridge } from '../lib/obsidianBridge.js'
 import { pushCaptureToVault, isPushAvailable } from '../lib/obsidianPush.js'
 
 // ── Storage Quota Monitoring alarm name ────────────────────────────────────
@@ -119,107 +119,15 @@ async function ensureContentScript(tabId, tabUrl) {
   }
 }
 
-// ── Offscreen Document Management (MV3 Service Worker Keep-Alive) ──────────────
-
-let _offscreenReady = false
-
-/**
- * Ensure the offscreen document exists. Chrome MV3 allows one offscreen doc
- * per extension. We create it on first save and keep it alive.
- *
- * Per Chrome MV3 docs, the offscreen document can be torn down by Chrome under
- * memory pressure even though our module-level flag says it's alive. We verify
- * existence with chrome.runtime.getContexts() before trusting the flag.
- * https://developer.chrome.com/docs/extensions/reference/api/offscreen
- */
-async function ensureOffscreen() {
-  if (_offscreenReady) {
-    try {
-      const existing = await chrome.runtime.getContexts({
-        contextTypes: ['OFFSCREEN_DOCUMENT'],
-      })
-      if (existing && existing.length > 0) return
-      // Doc was torn down — reset the flag and recreate below
-      _offscreenReady = false
-    } catch {
-      // getContexts unavailable (older Chrome / Firefox) — trust the flag
-      return
-    }
-  }
-  try {
-    await chrome.offscreen.createDocument({
-      url: 'src/offscreen/index.html',
-      reasons: ['WORKERS'],
-      justification: 'Process captures outside service worker to avoid the 30-second MV3 kill window',
-    })
-    _offscreenReady = true
-  } catch (err) {
-    // Already exists or unsupported (Firefox < 120)
-    if (err.message?.includes('Only one')) {
-      _offscreenReady = true
-    } else {
-      throw err
-    }
-  }
+// ── Capture processing ───────────────────────────────────────────────────────
+// Captures are processed here, in the worker. Until 2.21.6 an offscreen-document path
+// sat in front of this one; the extension never asked for the `offscreen` permission
+// (decided 13 Nov 2026), so it never ran and every save already came here.
+function delegateCapture(payload, tab) {
+  return processCaptureInServiceWorker(payload, tab)
 }
 
-/**
- * Delegate capture processing to the offscreen document.
- * The service worker stays alive; heavy work runs in the persistent offscreen page.
- */
-async function delegateCapture(payload, tab) {
-  try {
-    await ensureOffscreen()
-  } catch {
-    // Offscreen API not available — fall back to in-SW processing (legacy path)
-    return processCaptureInServiceWorker(payload, tab)
-  }
-
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage({
-      type: 'OFFSCREEN_PROCESS_CAPTURE',
-      payload: { tabId: tab?.id, tabUrl: tab?.url, item: payload }
-    }, async (response) => {
-      if (chrome.runtime.lastError) {
-        // Offscreen doc is unreachable (Chrome may have torn it down under
-        // memory pressure). Clear the cached-ready flag so the next call
-        // recreates it instead of assuming it is still alive, then fall back
-        // to in-SW processing for this capture.
-        _offscreenReady = false
-        return resolve(processCaptureInServiceWorker(payload, tab))
-      }
-
-      // After a successful offscreen save, push to Obsidian if the bridge is
-      // enabled. The offscreen doc doesn't import obsidianPush, so we do it
-      // here in the service worker.
-      if (response?.ok && (payload.contentMarkdown || payload.excerpt || payload.title)) {
-        try {
-          const pushAvailable = await isPushAvailable()
-          if (pushAvailable) {
-            const pushResult = await pushCaptureToVault({
-              title: payload.title || payload.url || 'Untitled',
-              contentMarkdown: payload.contentMarkdown || payload.excerpt || '',
-              tags: payload.visibleTags || [],
-              sourceUrl: payload.url || payload.sourceUrl,
-              capturedAt: payload.capturedAt || new Date().toISOString(),
-            })
-            if (pushResult.ok) {
-              console.log('[Obsidian Push] Capture pushed to vault:', pushResult.path)
-            } else if (pushResult.error) {
-              console.warn('[Obsidian Push] Failed:', pushResult.error)
-            }
-          }
-        } catch (pushErr) {
-          console.warn('[Obsidian Push] Error:', pushErr.message)
-        }
-      }
-
-      resolve(response || { ok: false, error: 'No response from offscreen' })
-    })
-  })
-}
-
-/** Fallback capture processing inside the service worker (Firefox / no offscreen). */
+/** Build the capture, then save it (online) or queue it (offline or a recoverable failure). */
 async function processCaptureInServiceWorker(payload, tab) {
   const token = await getToken()
   if (!token) return { ok: false, error: 'Not logged in' }
@@ -302,40 +210,6 @@ ensureOfflineSyncAlarm().catch(() => {})
 keepSessionFresh()
 // Best-effort bridge connect on SW wake
 startObsidianBridge().catch(() => {})
-
-// ── MV3 Service Worker lifecycle — keep bridge status honest ──────────────────
-// When Chrome evicts the service worker, chrome.runtime.onSuspend fires. The
-// actual SSE connection lives in the offscreen document (which is never evicted),
-// so the bridge stays alive — we must NOT flip status to connected:false here,
-// because that would make the popup show "Disconnected" even though the SSE
-// bridge is actually alive in the offscreen doc (a false negative).
-//
-// Instead, we query the offscreen doc for its actual status. If the offscreen
-// doc is unreachable (also torn down), THEN the status is genuinely unknown
-// and the 2-min alarm will re-establish it on the next SW wake. We leave the
-// stored status untouched on suspend — the offscreen doc is the source of
-// truth and updates it via updateBridgeStatus() on connect/disconnect.
-// Register the suspend listener via addListener — NOT onSuspend?.().
-// chrome.runtime.onSuspend is a ChromeEvent OBJECT, not a function.
-// Writing `onSuspend?.(callback)` compiles to `M.call(onSuspend, callback)`
-// which throws "M.call is not a function" (Event objects have no .call method)
-// → the service worker fails to register → "Status code: 15" → extension
-// will not install. This was the actual root cause of the v2.13.0–v2.14.0
-// install failure (introduced by commit 40e8a28).
-if (chrome.runtime.onSuspend) {
-  chrome.runtime.onSuspend.addListener(() => {
-    if (isBridgeStarted()) {
-      // Query the offscreen doc for the real bridge status. If it responds,
-      // it owns the SSE and we trust its answer — do NOT overwrite it here.
-      // If it doesn't respond (torn down), the next alarm tick will recreate
-      // it and re-establish the SSE, updating status correctly.
-      chrome.runtime.sendMessage({ type: 'OFFSCREEN_BRIDGE_STATUS' }).catch(() => {
-        // Offscreen doc unreachable on suspend — leave stored status as-is.
-        // The alarm will re-establish the bridge on the next SW wake.
-      })
-    }
-  })
-}
 
 async function ensureOfflineSyncAlarm() {
   const existingAlarm = await chrome.alarms.get(ALARM_OFFLINE_SYNC)
@@ -492,7 +366,6 @@ async function backgroundSave(mode, payload, tab) {
     ...payload
   }
 
-  // Delegate to offscreen document (or fall back to in-SW processing)
   const result = await delegateCapture(captureItem, tab)
 
   if (!result?.ok) {
@@ -573,7 +446,7 @@ async function saveHighlightFromContext(tab) {
   } catch {}
   if (!highlight?.text) return
 
-  // Step 1: ensure a capture exists for this page (delegated to offscreen doc).
+  // Step 1: ensure a capture exists for this page.
   let captureId = null
   const captureItem = {
     sourceUrl: tab.url,
@@ -615,14 +488,10 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     await checkStorageQuota()
     return
   }
-  // Obsidian bridge — every 30s: check heartbeat AND ensure SSE is alive.
-  // The SW may have been evicted and restarted since the last tick, so we both
-  // check the heartbeat (offscreen doc may have died) AND call startBridge
-  // (which is idempotent — if the offscreen SSE is already connected, the
-  // offscreen doc's connectBridgeSSE() returns early).
+  // Obsidian bridge, every 30s: reconnect if Chrome stopped the worker (and with it the
+  // connection). startBridge() leaves a live connection alone.
   if (alarm.name === 'glassy_obsidian_bridge_reconnect') {
-    await checkHeartbeat().catch(() => {})
-    startObsidianBridge().catch(() => {})
+    await startObsidianBridge().catch(() => {})
     return
   }
   if (alarm.name !== ALARM_OFFLINE_SYNC) return
@@ -635,21 +504,10 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     const token = await getToken()
     if (!token) return
 
-    // Delegate queue flush to offscreen document for reliability under MV3.
-    // If offscreen is unavailable, fall back to in-SW processing.
-    let useOffscreen = false
-    try {
-      await ensureOffscreen()
-      useOffscreen = true
-    } catch {
-      useOffscreen = false
-    }
-
     const toRemove = new Set()
     const toIncrement = new Set()
     // 'pause' (auth failure) halts the entire flush: remaining items stay
-    // queued untouched and sync after the user re-authenticates. Neither the
-    // offscreen nor the legacy path may silently drop items on pause.
+    // queued untouched and sync after the user re-authenticates. Nothing is dropped on pause.
     let flushPaused = false
 
     for (const item of queue) {
@@ -658,30 +516,11 @@ chrome.alarms.onAlarm.addListener(async alarm => {
         continue
       }
       try {
-        if (useOffscreen) {
-          const res = await chrome.runtime.sendMessage({
-            type: 'OFFSCREEN_FLUSH_QUEUE_ITEM',
-            item,
-          })
-          if (res?.paused) {
-            flushPaused = true
-            break // keep this item AND all following items queued
-          }
-          if (res?.ok && (res?.synced || res?.dropped)) {
-            toRemove.add(item.id)
-          } else if (res?.retry) {
-            toIncrement.add(item.id)
-          } else {
-            toIncrement.add(item.id)
-          }
-        } else {
-          // Legacy in-SW path
-          if (item.type === 'capture') await saveCapture(item.payload)
-          else if (item.type === 'bookmark') await saveBookmark(item.payload)
-          else if (item.type === 'page' || item.type === 'document') await saveDocument(item.payload)
-          else await saveNote(item.payload)
-          toRemove.add(item.id)
-        }
+        if (item.type === 'capture') await saveCapture(item.payload)
+        else if (item.type === 'bookmark') await saveBookmark(item.payload)
+        else if (item.type === 'page' || item.type === 'document') await saveDocument(item.payload)
+        else await saveNote(item.payload)
+        toRemove.add(item.id)
       } catch (err) {
         const failurePlan = planQueueFailure(err)
         if (failurePlan.action === 'pause') {
@@ -721,30 +560,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
 async function handleMessage(message) {
   switch (message.type) {
-    // The offscreen doc detected that the Glassy JWT expired while the user
-    // wasn't looking. The offscreen doc can't show UI, so it asks us (the SW)
-    // to surface a desktop notification prompting the user to re-login.
-    case 'BRIDGE_AUTH_EXPIRED': {
-      try {
-        await chrome.notifications.create({
-          type: 'basic',
-          iconUrl: 'assets/icon-128.png',
-          title: 'Glassy — Re-login required',
-          message: 'Your Glassy session expired. Open the Glassy extension popup to log in again so the Obsidian Bridge can reconnect.',
-          priority: 2,
-        })
-      } catch { /* notifications may be unavailable */ }
-      return { ok: true }
-    }
-
-    // Keep-alive heartbeat from the offscreen document. The offscreen doc
-    // sends this every 15s to prevent Chrome MV3 from evicting it. The SW
-    // just acknowledges — the sendMessage call itself is what keeps the
-    // messaging channel alive from Chrome's perspective.
-    case 'OFFSCREEN_HEARTBEAT':
-      recordHeartbeat()
-      return { ok: true }
-
     case 'SAVE_PAGE':
       return savePageFromPopup(message.payload)
 
@@ -848,39 +663,16 @@ async function handleMessage(message) {
       }
     }
 
-    // Region screenshot: content script sends viewport rect → SW captures → offscreen crops.
+    // Region screenshot: content script sends the viewport rect → the worker captures and crops.
     case 'CAPTURE_REGION': {
       try {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
         if (!tab?.id) throw new Error('No active tab')
         const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' })
 
-        // Delegate crop to the offscreen document (it has a real DOM + canvas).
         // captureVisibleTab returns an image scaled by the page's devicePixelRatio,
-        // so the CSS-pixel rect from the content script must be scaled to match.
+        // so the CSS-pixel rect from the content script is scaled to match.
         let croppedDataUrl = null
-        try {
-          await ensureOffscreen()
-          const cropResult = await new Promise((resolve) => {
-            chrome.runtime.sendMessage({
-              type: 'OFFSCREEN_CROP_IMAGE',
-              dataUrl,
-              rect: message.rect,
-              dpr: message.dpr || 1,
-            }, (response) => {
-              if (chrome.runtime.lastError) {
-                // Offscreen doc unreachable — clear the ready flag so it is
-                // recreated next time, then fall back to the uncropped image.
-                _offscreenReady = false
-                return resolve(null)
-              }
-              resolve(response)
-            })
-          })
-          if (cropResult?.dataUrl) croppedDataUrl = cropResult.dataUrl
-        } catch {
-          // Offscreen unavailable — crop here instead (below).
-        }
         if (!croppedDataUrl && message.rect) {
           try {
             croppedDataUrl = await cropInWorker(dataUrl, message.rect, message.dpr || 1)
@@ -1113,7 +905,7 @@ function createNotification(title, message, type, iconMap) {
 
 /**
  * Crop a captureVisibleTab data URL to a CSS-pixel rect, inside the worker.
- * Used when no offscreen document is available. The data URL is decoded by hand:
+ * The data URL is decoded by hand:
  * the extension's connect-src does not allow fetch() of a data: URL.
  */
 async function cropInWorker(dataUrl, rect, dpr = 1) {

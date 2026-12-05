@@ -79,26 +79,6 @@ const chromeMock = {
     onStartup: { addListener: vi.fn(fn => handlers.onStartup.push(fn)) },
     onMessage: { addListener: vi.fn(fn => handlers.onMessage.push(fn)) },
     sendMessage: vi.fn(async (msg, callback) => {
-      // Mock offscreen document responses — must call callback (Chrome MV3 pattern)
-      if (msg?.type === 'OFFSCREEN_PROCESS_CAPTURE') {
-        const { saveCapture } = await vi.importMock('../../lib/api.js')
-        const item = { ...msg.payload?.item }
-        if (!item.contentType) item.contentType = 'bookmark'
-        const result = await saveCapture(item)
-        if (callback) callback(result)
-        return result
-      }
-      if (msg?.type === 'OFFSCREEN_FLUSH_QUEUE_ITEM') {
-        const { saveDocument, saveBookmark, saveNote } = await vi.importMock('../../lib/api.js')
-        const item = msg.item
-        let result
-        if (item.type === 'capture') result = await saveDocument(item.payload)
-        else if (item.type === 'bookmark') result = await saveBookmark(item.payload)
-        else if (item.type === 'page' || item.type === 'document') result = await saveDocument(item.payload)
-        else result = await saveNote(item.payload)
-        if (callback) callback({ ok: true, synced: true, data: result })
-        return { ok: true, synced: true, data: result }
-      }
       if (callback) callback({ ok: true })
       return { ok: true }
     }),
@@ -151,9 +131,6 @@ const chromeMock = {
   },
   notifications: {
     create: vi.fn(),
-  },
-  offscreen: {
-    createDocument: vi.fn(async () => {}),
   },
 }
 
@@ -416,7 +393,7 @@ describe('service-worker.js — offline queue flush', () => {
     expect([...arg.remove]).toContain('queued-page-2')
   })
 
-  it('halts the flush and keeps ALL items queued when the offscreen reports paused (auth)', async () => {
+  it('halts the flush and keeps ALL items queued when a save fails on sign-in (auth)', async () => {
     // Regression: planQueueFailure('auth') says 'pause' — the item (and every
     // item after it) must stay queued untouched until re-auth, not be retried
     // to max_attempts and dropped.
@@ -425,7 +402,9 @@ describe('service-worker.js — offline queue flush', () => {
       { id: 'q-p1', type: 'capture', payload: { sourceUrl: 'https://a.example' }, attempts: 0 },
       { id: 'q-p2', type: 'capture', payload: { sourceUrl: 'https://b.example' }, attempts: 0 },
     ])
-    chromeMock.runtime.sendMessage.mockResolvedValueOnce({ ok: false, paused: true, reason: 'auth' })
+    const { planQueueFailure } = await import('../savePolicy.js')
+    saveCapture.mockRejectedValueOnce(Object.assign(new Error('Session expired'), { status: 401 }))
+    planQueueFailure.mockReturnValueOnce({ kind: 'auth', action: 'pause' })
 
     const alarmHandler = handlers.onAlarm[0]
     await alarmHandler({ name: 'glassy_offline_sync' })

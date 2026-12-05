@@ -5,6 +5,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [2.21.6] — 2026-12-05 — The Obsidian bridge keeps one connection, and Test connection works
+
+No new permissions. Works with any Glassy that 2.21.5 works with.
+
+### Fixed
+
+- **Test connection said it failed even when Obsidian answered.** The button asked a
+  background page the extension never runs. It now calls Obsidian from the extension and
+  says whether the bridge to your Glassy is connected, so you can see which side is broken.
+- **The bridge opened a new connection every 30 seconds.** Its check couldn't find the page
+  it was looking for, so it connected again each time without closing the last connection.
+  It now keeps one connection and reconnects only when that one drops.
+
+### Removed
+
+- **The unused offscreen page.** Saves, the offline queue, region crops and the bridge all
+  run in the extension's background worker, as they already did in practice: the
+  extension never asked for the permission that page needed (decided 13 Nov 2026).
+
 ## [2.21.5] — 2026-11-26 — Make a key for an assistant, in plain words
 
 No new permissions. Goes with Glassy 2.67.0, which brings agents to Glassy's cloud. No code paths added: the extension already follows what the server says it

@@ -7,23 +7,23 @@
  * This solves the WSL2/Docker networking problem: the container can't reach
  * Windows localhost, but the browser extension can.
  *
- * Architecture (MV3-robust):
- *   1. Service worker calls startBridge() → delegates to the offscreen document
- *   2. Offscreen document opens an SSE connection to GET /api/ext/obsidian-bridge/subscribe
- *      (the offscreen doc is persistent — it is never evicted like the SW)
- *   3. Server pushes {requestId, method, path, body} events when it needs Obsidian
- *   4. Offscreen document calls Obsidian via obsidianFetch, then POSTs the result back
- *   5. Server resolves the pending request and returns to the AI context path
+ * How it runs (2.21.6):
+ *   1. The service worker calls startBridge(), which opens one SSE connection to
+ *      GET /api/ext/obsidian-bridge/subscribe (a one-time ticket, never the token).
+ *   2. The server pushes {requestId, method, path, body, headers?} when it needs Obsidian.
+ *   3. The worker calls Obsidian with obsidianFetch and POSTs the result back.
+ *   4. The server resolves the pending request.
  *
- * MV3 lifecycle handling:
- *   - The SSE EventSource lives in the offscreen document, which Chrome does
- *     NOT evict. The connection stays alive indefinitely while the browser is open.
- *   - chrome.runtime.onSuspend in the service worker flips status to
- *     connected:false (belt-and-braces — the offscreen doc is the source of truth).
- *   - A 2-minute alarm in the SW re-checks the offscreen doc is alive and
- *     re-establishes it if Chrome tore it down under memory pressure.
- *   - The "Test Connection" button tests the FULL bridge loop
- *     (server→extension→Obsidian), not just extension→Obsidian.
+ * MV3 lifecycle: Chrome can stop the worker when it's idle, which closes the connection.
+ * A 30-second alarm wakes the worker and calls startBridge() again; startBridge() opens
+ * a connection only when there is no live one, so a running bridge is left alone.
+ *
+ * Until 2.21.6 this file delegated to an offscreen document. The extension never asked
+ * for the `offscreen` permission (decided 13 Nov 2026), so that document never ran and
+ * every call fell back to the worker. The fallback opened a NEW connection on every
+ * 30-second tick without closing the last one, and "Test connection" asked the missing
+ * document and always reported a failure. The offscreen path is gone; the worker path
+ * is the only one, and it keeps a single connection.
  */
 
 import { getSettings } from './cache.js'
@@ -37,31 +37,16 @@ const DEFAULT_OBSIDIAN_URL = 'https://127.0.0.1:27124'
 const SSE_RECONNECT_DELAY_MS = 5000
 const MAX_RECONNECT_DELAY_MS = 30000
 const BRIDGE_RECONNECT_ALARM = 'glassy_obsidian_bridge_reconnect'
-// Chrome MV3 kills offscreen docs that appear idle in ~3 seconds. The offscreen
-// doc sends a heartbeat every 15s. If we miss 2 consecutive heartbeats (30s),
-// the offscreen doc is likely dead and we need to recreate it. The alarm runs
-// every 30s to catch this quickly — down from 2min which was too slow.
+// The alarm that wakes the worker to check the bridge is still connected.
 const BRIDGE_ALARM_PERIOD_MIN = 0.5 // 30 seconds
-const HEARTBEAT_TIMEOUT_MS = 35000   // 2 × 15s + 5s buffer
 
-// Module-level state — the SW-side view of the bridge. The actual SSE
-// connection lives in the offscreen document; the SW only tracks whether
-// the offscreen bridge is alive and mirrors its status.
+// Module-level state. A worker that Chrome stopped starts again with all of this reset.
 let swBridgeStarted = false
+// The one live SSE connection (EventSource), or null.
+let sseConnection = null
 let reconnectTimer = null
 let reconnectDelay = SSE_RECONNECT_DELAY_MS
 let intentionallyDisconnected = false
-
-// Heartbeat tracking — the offscreen doc sends a heartbeat every 15s.
-// If we don't receive one within HEARTBEAT_TIMEOUT_MS, the offscreen doc
-// is likely dead and we need to recreate it. The check is performed by
-// checkHeartbeat(), called from the SW alarm handler (NOT setInterval,
-// which dies when Chrome evicts the SW).
-let lastHeartbeatTime = 0
-
-// We share the "offscreen ready" flag with the service worker's own
-// ensureOffscreen() by always recreating if needed. This is idempotent.
-let _offscreenReadyForBridge = false
 
 /**
  * @typedef {Object} ObsidianBridgeSettings
@@ -112,7 +97,7 @@ function originForLocalhostUrl(url) {
  * When enabling the bridge, requests the optional localhost host permissions
  * for BOTH the Obsidian URL (e.g. https://127.0.0.1:27124) AND the Glassy
  * server URL (e.g. http://localhost:3010 for a self-host appliance). Both are
- * needed: the offscreen doc opens SSE to the Glassy server and fetches from
+ * needed: the worker opens SSE to the Glassy server and fetches from
  * Obsidian — if either lacks host permission, the bridge silently fails.
  *
  * This must be called from a user gesture (button click) per Chrome's
@@ -131,7 +116,7 @@ export async function saveBridgeSettings(partial) {
 
   // Collect all localhost origins we need permission for:
   // 1. The Obsidian URL (the extension calls Obsidian directly)
-  // 2. The Glassy server URL (the offscreen doc opens SSE to the server)
+  // 2. The Glassy server URL (the worker opens SSE to the server)
   const neededOrigins = new Set()
   if (updated.url) {
     const obsOrigin = originForLocalhostUrl(updated.url)
@@ -172,7 +157,7 @@ export async function saveBridgeSettings(partial) {
       await stopBridge()
     }
   } else if (partial.url || partial.token) {
-    // Settings changed while enabled — reconnect so the offscreen doc picks up new values
+    // Settings changed while enabled — reconnect so the bridge picks up new values
     if (updated.enabled) {
       await reconnectBridge()
     }
@@ -214,72 +199,51 @@ async function updateBridgeStatus(partial) {
   await chrome.storage.local.set({ [BRIDGE_STATUS_KEY]: updated })
 }
 
+/** True while the bridge's connection to Glassy is open or opening. */
+export function isBridgeConnected() {
+  // EventSource.readyState: 0 connecting, 1 open, 2 closed.
+  return !!sseConnection && sseConnection.readyState !== 2
+}
+
 /**
- * Test the connection to Obsidian by calling GET / on the configured URL.
- * Used by the settings UI's "Test Connection" button.
- *
- * This tests the FULL bridge loop: server→extension→Obsidian, not just
- * extension→Obsidian. It delegates to the offscreen document which:
- *   1. Checks the SSE bridge is connected to the server
- *   2. Calls Obsidian directly via obsidianFetch
- *   3. Reports both legs of the journey
- *
- * If the SSE bridge is not connected, this still tests extension→Obsidian
- * directly so the user gets actionable feedback about which leg is broken.
+ * "Test connection" in Settings: calls GET / on the Obsidian address from the extension,
+ * and says whether the bridge to Glassy is connected, so the person can tell which leg
+ * is broken.
  *
  * @param {string} url
  * @param {string} token
  * @returns {Promise<{ok: boolean, status: number, plugin: Object|null, error: string|null, bridgeConnected: boolean}>}
  */
 export async function testObsidianConnection(url, token) {
+  const bridgeConnected = isBridgeConnected()
   try {
-    // Delegate to the offscreen document which owns both the SSE connection
-    // and the obsidianFetch client. It tests the full loop.
-    const response = await chrome.runtime.sendMessage({
-      type: 'OFFSCREEN_BRIDGE_TEST',
-      payload: { url, token },
+    const result = await obsidianFetch(`${url.replace(/\/$/, '')}/`, {
+      token,
+      method: 'GET',
+      timeoutMs: 8000,
     })
-    if (response?.ok) return response
-    return {
-      ok: false,
-      status: response?.status || 0,
-      plugin: null,
-      error: response?.error || 'Test failed',
-      bridgeConnected: response?.bridgeConnected || false,
+    if (result.ok) {
+      let plugin = null
+      try {
+        const info = JSON.parse(result.body)
+        plugin = {
+          version: parsePluginVersion(info),
+          service: info.service || 'Obsidian Local REST API',
+          authenticated: info.authenticated !== false,
+        }
+      } catch { /* no-op */ }
+      return { ok: true, status: result.status, plugin, error: null, bridgeConnected }
     }
-  } catch (err) {
-    // Offscreen doc unreachable — fall back to a direct extension→Obsidian test
-    // so the user still gets feedback. This is the legacy path.
-    try {
-      const result = await obsidianFetch(`${url.replace(/\/$/, '')}/`, {
-        token,
-        method: 'GET',
-        timeoutMs: 8000,
-      })
-      if (result.ok) {
-        let plugin = null
-        try {
-          const info = JSON.parse(result.body)
-          plugin = {
-            version: parsePluginVersion(info),
-            service: info.service || 'Obsidian Local REST API',
-            authenticated: info.authenticated !== false,
-          }
-        } catch { /* no-op */ }
-        return { ok: true, status: result.status, plugin, error: null, bridgeConnected: false }
-      }
-      return { ok: false, status: result.status, plugin: null, error: `HTTP ${result.status}`, bridgeConnected: false }
-    } catch (fetchErr) {
-      return { ok: false, status: 0, plugin: null, error: fetchErr.message, bridgeConnected: false }
-    }
+    return { ok: false, status: result.status, plugin: null, error: `HTTP ${result.status}`, bridgeConnected }
+  } catch (fetchErr) {
+    return { ok: false, status: 0, plugin: null, error: fetchErr.message, bridgeConnected }
   }
 }
 
 /**
- * Start the Obsidian bridge — delegates to the offscreen document which
- * opens an SSE connection to the Glassy server and registers to receive
- * proxy requests. Called when the bridge is enabled or when the service
- * worker wakes up (on alarm).
+ * Start the Obsidian bridge: open the SSE connection to the Glassy server, unless one
+ * is already live. Called when the bridge is turned on, when the worker starts, and on
+ * the 30-second alarm, so it must be safe to call again and again.
  */
 export async function startBridge() {
   const settings = await getBridgeSettings()
@@ -289,24 +253,20 @@ export async function startBridge() {
 
   intentionallyDisconnected = false
   swBridgeStarted = true
-  lastHeartbeatTime = Date.now()
 
-  // Create a periodic alarm (every 30s) to verify the offscreen bridge is
-  // still alive and re-establish it if Chrome tore it down. The offscreen doc
-  // sends a heartbeat every 15s; the SW alarm handler calls checkHeartbeat()
-  // on every tick — if the heartbeat is stale, the offscreen doc is recreated.
-  // Down from 2min which was too slow to catch Chrome's ~3-second idle eviction.
-  // NOTE: setInterval would die when Chrome evicts the SW, so we use chrome.alarms.
+  // The alarm wakes the worker every 30s to reconnect if Chrome stopped it.
+  // (setInterval dies with the worker; chrome.alarms doesn't.)
   try {
-    await chrome.alarms.create(BRIDGE_RECONNECT_ALARM, { periodInMinutes: BRIDGE_ALARM_PERIOD_MIN })
-  } catch { /* no-op — alarm may already exist */ }
+    const existing = await chrome.alarms.get(BRIDGE_RECONNECT_ALARM)
+    if (!existing) await chrome.alarms.create(BRIDGE_RECONNECT_ALARM, { periodInMinutes: BRIDGE_ALARM_PERIOD_MIN })
+  } catch { /* no-op */ }
 
-  await delegateToOffscreen('OFFSCREEN_BRIDGE_START')
+  await connectSSEInServiceWorker()
 }
 
 /**
- * Stop the Obsidian bridge — closes the SSE connection in the offscreen doc
- * and cancels reconnect. Called when the bridge is disabled or the user logs out.
+ * Stop the Obsidian bridge: close the connection and cancel reconnects. Called when the
+ * bridge is turned off or the person signs out.
  */
 export async function stopBridge() {
   intentionallyDisconnected = true
@@ -315,30 +275,30 @@ export async function stopBridge() {
     clearTimeout(reconnectTimer)
     reconnectTimer = null
   }
-  // Clear the reconnect alarm — also stops the heartbeat check
+  // Clear the reconnect alarm
   try { await chrome.alarms.clear(BRIDGE_RECONNECT_ALARM) } catch { /* no-op */ }
-  await delegateToOffscreen('OFFSCREEN_BRIDGE_STOP').catch(() => {})
+  closeConnection()
   await updateBridgeStatus({ connected: false, error: null })
 }
 
-/**
- * Returns true if the SW has instructed the offscreen doc to start the bridge.
- * Used by the onSuspend handler to know whether to flip status on suspend.
- */
+/** True once startBridge() has run in this worker and stopBridge() hasn't. */
 export function isBridgeStarted() {
   return swBridgeStarted
 }
 
+function closeConnection() {
+  if (sseConnection) {
+    try { sseConnection.close() } catch { /* no-op */ }
+    sseConnection = null
+  }
+}
+
 /**
- * Open the SSE connection to the Glassy server and listen for proxy requests.
- * On disconnect, schedule a reconnect with exponential backoff.
- *
- * This is now a fallback used when the offscreen document is unavailable
- * (e.g. Firefox < 120 which doesn't support the offscreen API). The primary
- * path delegates to the offscreen doc.
+ * Open the SSE connection to the Glassy server and listen for proxy requests, unless a
+ * live one exists. On disconnect, reconnect with backoff.
  */
 async function connectSSEInServiceWorker() {
-  // Legacy fallback — only used when offscreen is unavailable
+  if (isBridgeConnected()) return
   const baseUrl = await getBaseUrl()
   const token = await getToken()
 
@@ -368,26 +328,29 @@ async function connectSSEInServiceWorker() {
   // Advertise the extension version for bridge transport gating (v2 = raw
   // bodies + headers; the server enables it for companion ≥ 2.18.0).
   url += `&extv=${encodeURIComponent(getExtensionVersion())}`
-  // Note: EventSource in the SW is fragile (MV3 eviction) — only used as fallback
+  // Another call may have connected while this one waited for its ticket.
+  if (isBridgeConnected()) return
   // eslint-disable-next-line no-undef
-  const sseConnection = new EventSource(url)
+  const conn = new EventSource(url)
+  sseConnection = conn
 
-  sseConnection.onopen = () => {
+  conn.onopen = () => {
     reconnectDelay = SSE_RECONNECT_DELAY_MS
     updateBridgeStatus({ connected: true, error: null })
   }
 
-  sseConnection.onerror = () => {
-    try { sseConnection.close() } catch { /* no-op */ }
+  conn.onerror = () => {
+    try { conn.close() } catch { /* no-op */ }
+    if (sseConnection === conn) sseConnection = null
     updateBridgeStatus({ connected: false, error: 'SSE disconnected, reconnecting…' })
     scheduleReconnect()
   }
 
-  sseConnection.addEventListener('obsidian-request', (event) => {
+  conn.addEventListener('obsidian-request', (event) => {
     handleProxyRequestInServiceWorker(event.data, obsidianFetch, baseUrl, token)
   })
 
-  sseConnection.addEventListener('ping', () => {
+  conn.addEventListener('ping', () => {
     // Keep-alive ping from server; no action needed
   })
 }
@@ -400,14 +363,13 @@ function scheduleReconnect() {
   if (reconnectTimer) clearTimeout(reconnectTimer)
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null
-    // Try the offscreen path first; fall back to in-SW if offscreen is gone
-    delegateToOffscreen('OFFSCREEN_BRIDGE_START').catch(() => connectSSEInServiceWorker())
+    connectSSEInServiceWorker().catch(() => {})
   }, reconnectDelay)
   reconnectDelay = Math.min(reconnectDelay * 1.5, MAX_RECONNECT_DELAY_MS)
 }
 
 /**
- * Handle a proxy request from the server (legacy in-SW path only).
+ * Handle a proxy request from the server.
  * Transport v2 aware: forwards `headers` and raw bodies through
  * obsidianFetch, and relays upstream response headers (ETag) back to the
  * server with the result.
@@ -465,76 +427,6 @@ async function handleProxyRequestInServiceWorker(rawData, obsidianFetch, baseUrl
 }
 
 /**
- * Delegate a message to the offscreen document. Ensures the offscreen doc
- * exists first. Returns the offscreen response, or rejects if offscreen is
- * unavailable (Firefox < 120).
- * @param {string} type - Message type (OFFSCREEN_BRIDGE_START, OFFSCREEN_BRIDGE_STOP, etc.)
- * @param {Object} [payload]
- * @returns {Promise<Object>}
- */
-async function delegateToOffscreen(type, payload = {}) {
-  try {
-    await ensureOffscreenForBridge()
-  } catch (err) {
-    // Offscreen API unavailable (Firefox < 120) — fall back to in-SW SSE
-    if (type === 'OFFSCREEN_BRIDGE_START') {
-      return connectSSEInServiceWorker()
-    }
-    return { ok: false, error: 'Offscreen unavailable' }
-  }
-
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ type, payload }, (response) => {
-      if (chrome.runtime.lastError) {
-        // The offscreen doc is unreachable — Chrome tore it down under memory
-        // pressure. Reset the cached-ready flag so the next call verifies
-        // existence with getContexts() and recreates it instead of trusting
-        // a stale flag.
-        _offscreenReadyForBridge = false
-        resolve({ ok: false, error: chrome.runtime.lastError.message })
-      } else {
-        resolve(response || { ok: false, error: 'No response from offscreen' })
-      }
-    })
-  })
-}
-
-async function ensureOffscreenForBridge() {
-  // Per Chrome MV3 docs, the offscreen document can be torn down by Chrome
-  // under memory pressure even though our module-level flag says it's alive.
-  // Use chrome.runtime.getContexts() to verify it actually exists before
-  // trusting the cached flag. This is the Chrome-recommended pattern.
-  // https://developer.chrome.com/docs/extensions/reference/api/offscreen
-  if (_offscreenReadyForBridge) {
-    try {
-      const existing = await chrome.runtime.getContexts({
-        contextTypes: ['OFFSCREEN_DOCUMENT'],
-      })
-      if (existing && existing.length > 0) return
-      // Doc was torn down — reset the flag and recreate below
-      _offscreenReadyForBridge = false
-    } catch {
-      // getContexts unavailable (older Chrome / Firefox) — trust the flag
-      return
-    }
-  }
-  try {
-    await chrome.offscreen.createDocument({
-      url: 'src/offscreen/index.html',
-      reasons: ['WORKERS'],
-      justification: 'Hold the Obsidian Bridge SSE connection persistently (MV3 service worker evicts after ~30s)',
-    })
-    _offscreenReadyForBridge = true
-  } catch (err) {
-    if (err.message?.includes('Only one')) {
-      _offscreenReadyForBridge = true
-    } else {
-      throw err
-    }
-  }
-}
-
-/**
  * Parse the Obsidian plugin version from the GET / response.
  * @param {Object} info
  * @returns {string|null}
@@ -553,50 +445,6 @@ export function getExtensionVersion() {
     return chrome.runtime.getManifest().version || 'unknown'
   } catch {
     return 'unknown'
-  }
-}
-
-// ── Heartbeat Monitor (SW-side) ──────────────────────────────────────────────
-// The offscreen doc sends a heartbeat every 15s via chrome.runtime.sendMessage.
-// If we don't receive one within HEARTBEAT_TIMEOUT_MS, the offscreen doc is
-// likely dead (Chrome MV3 killed it) and we recreate it.
-//
-// IMPORTANT: we do NOT use setInterval here. setInterval dies the moment Chrome
-// evicts the service worker (~30s idle). The heartbeat check must be done via
-// chrome.alarms, which survives SW eviction and wakes the SW on fire. We fold
-// the heartbeat check into the existing BRIDGE_RECONNECT_ALARM (every 30s) so
-// we only have one alarm tick — see service-worker.js onAlarm handler.
-
-/**
- * Record a heartbeat from the offscreen document. Called by the SW message
- * handler when it receives OFFSCREEN_HEARTBEAT.
- */
-export function recordHeartbeat() {
-  lastHeartbeatTime = Date.now()
-}
-
-/**
- * Check whether the offscreen doc is still sending heartbeats. Called by the
- * service worker's onAlarm handler on every BRIDGE_RECONNECT_ALARM tick (30s).
- * If the offscreen doc has gone silent, recreate it and restart the bridge.
- *
- * This must be called from the SW alarm handler (not setInterval) so it fires
- * even after the SW has been evicted and restarted.
- */
-export async function checkHeartbeat() {
-  if (intentionallyDisconnected || !swBridgeStarted) return
-  const elapsed = Date.now() - lastHeartbeatTime
-  if (elapsed > HEARTBEAT_TIMEOUT_MS) {
-    console.warn('[Obsidian Bridge] Offscreen doc heartbeat lost — recreating offscreen and restarting bridge')
-    // Reset the offscreen-ready flag so ensureOffscreenForBridge recreates it
-    _offscreenReadyForBridge = false
-    // Restart the bridge — this will recreate the offscreen doc and SSE
-    try {
-      await delegateToOffscreen('OFFSCREEN_BRIDGE_START')
-      lastHeartbeatTime = Date.now()
-    } catch (err) {
-      console.error('[Obsidian Bridge] Failed to restart bridge after heartbeat loss:', err.message)
-    }
   }
 }
 
