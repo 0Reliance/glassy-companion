@@ -30,8 +30,10 @@ Glassy Capture is not in the browser stores yet, so it loads in three clicks:
 | 3. Click **Load unpacked** and choose the unzipped folder. | 3. Click **Load Temporary Add-on** and choose the `.xpi`. It stays until Firefox restarts; it isn't signed by Mozilla yet. |
 
 Then click the Glassy icon in your toolbar and sign in with your Glassy account. On your own
-machine, open the extension's settings first and set the server to your Glassy's address
+machine, choose **Change** beside the server first and set it to your Glassy's address
 (`http://localhost:3000` unless you chose another).
+
+<img src="store/screenshots/05-sign-in.png" alt="Glassy Capture's sign-in over an article: email, password, Sign in, and the server it will use, app.glassy.fyi, with a Change button" width="100%">
 
 ## What it does
 
@@ -47,6 +49,10 @@ machine, open the extension's settings first and set the server to your Glassy's
 <td><b>Saved, with undo</b>, and one tap to put "Read: this page" on your Glassy calendar.</td>
 </tr>
 </table>
+
+<img src="docs/media/capture-a-passage.webp" alt="A saved page in Glassy, tagged extension, opened to the passage that was highlighted on the web page, with the page's picture beside it" width="100%">
+
+*What you save lands in Glassy with the passage you chose and the page it came from.*
 
 - **One save card.** Pick what it is (article, video, repo, bookmark) and the details for that kind of page are filled in: the author of an article, the channel of a video, the stars of a repo.
 - **Highlights and screenshots.** Select text and highlight it in Glassy, or capture what you can see and attach it. What you highlight and the notes you add are searchable too.
@@ -71,7 +77,7 @@ Change them at `chrome://extensions/shortcuts`.
 Glassy Capture works the same with a Glassy you run yourself. Set its address in the extension's
 settings and sign in there. A few things are at their best at home:
 
-- **Your Obsidian vault** in the popup: browse it, add to today's daily note, and send saves to the vault as Markdown.
+- **Your Obsidian vault** in the popup: browse it, add to today's daily note, and send saves to the vault as Markdown. **Test connection** in the settings says whether Obsidian answers and whether the bridge to your Glassy is connected, so you can see which side to fix.
 - **Your agents.** What you save is there when they work. The extension's settings give a key and a setup in the shape Cursor and similar clients read; Glassy's own **Settings → Connections & data → Agent access (MCP)** gives a named key per agent and the setup for each app (Claude, Codex, Cursor, OpenCode and more). [Connect an agent](https://docs.glassy.fyi/02-core-features/integrations/mcp-server/#connect-an-agent).
 - **Other devices.** With [Tailscale](https://tailscale.com/), point the extension at your Glassy's tailnet address (`https://glassy.<tailnet>.ts.net`) and save from any computer you use. [How to reach it from other devices](https://github.com/0Reliance/glassy-selfhost/blob/main/docs/reach-it-from-other-devices.md).
 
@@ -98,6 +104,7 @@ in again. Still stuck? [Open an issue](https://github.com/0Reliance/glassy-compa
 
 ## Learn and watch
 
+- New to Glassy? [The ten-minute introduction](https://www.youtube.com/watch?v=2ZkxaVQ7yVs).
 - Watch it done, in 80 seconds: [Save anything from the web](https://learn.glassy.fyi/lessons/capture/save-from-the-web).
 - Step-by-step lessons: [Glassy Capture on Glassy Learn](https://learn.glassy.fyi/tracks/capture).
 - Films of Glassy at work: [glassy.fyi/watch](https://www.glassy.fyi/watch) and [YouTube](https://www.youtube.com/@ZeroReliance).
@@ -113,4 +120,4 @@ in again. Still stuck? [Open an issue](https://github.com/0Reliance/glassy-compa
 
 ## License
 
-AGPL-3.0. See [LICENSE](LICENSE). You may use, change and share it, including for work, as long as any changed version you share or run for others is released under the AGPL-3.0 too. Glassy Capture is a product of Poziverse, LLC; the Glassy name and logo are not covered by the licence.
+AGPL-3.0. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). You may use, change and share it, including for work, as long as any changed version you share or run for others is released under the AGPL-3.0 too. Glassy Capture is a product of Poziverse, LLC; the Glassy name and logo are not covered by the licence.
