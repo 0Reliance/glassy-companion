@@ -18,7 +18,9 @@ Firefox Add-ons has its own Summary field: paste the same line.
 
 ## Description
 
-Glassy Capture is the browser button for Glassy, the workspace where you keep your notes, documents and bookmarks. When you find something worth keeping, save it to your Glassy in one click and keep reading.
+Glassy Capture is the web clipper for Glassy, the second brain you share with your AI assistants. Save a page, a link, a highlight, a screenshot or a note in one click and keep reading. Later, find it again from the popup with one search across your notes, documents and bookmarks.
+
+Use it as a bookmark manager, a read-later list and a research clipper, with everything kept in your own Glassy.
 
 WHAT YOU CAN DO
 
