@@ -20,14 +20,17 @@ you and your agents can find them. Free, for your Glassy on [our cloud](https://
 You need a Glassy account. A free one is enough: [sign up at glassy.fyi](https://app.glassy.fyi/#/register),
 or [run Glassy on your own machine](https://github.com/0Reliance/glassy-selfhost).
 
-Download from the [latest release](https://github.com/0Reliance/glassy-companion/releases/latest).
-Glassy Capture is not in the browser stores yet, so it loads in three clicks:
+**Chrome, Edge, Brave, Arc or Opera:** install it from the
+[Chrome Web Store](https://chromewebstore.google.com/detail/dbdmdlnpfingmednklnecjicldfinjlh). It updates by itself.
 
-| Chrome, Edge, Brave, Arc or Opera | Firefox 140 or newer |
-|---|---|
-| 1. Download `glassy-companion-v2.21.6.zip` and unzip it. | 1. Download `glassy-companion-v2.21.6-firefox.xpi`. |
-| 2. Open `chrome://extensions` (or `edge://`, `brave://`, `opera://extensions`) and turn on **Developer mode**. | 2. Open `about:debugging` and choose **This Firefox**. |
-| 3. Click **Load unpacked** and choose the unzipped folder. | 3. Click **Load Temporary Add-on** and choose the `.xpi`. It stays until Firefox restarts; it isn't signed by Mozilla yet. |
+**Firefox 140 or newer:** download `glassy-companion-v2.21.6-firefox.xpi` from the
+[latest release](https://github.com/0Reliance/glassy-companion/releases/latest), open `about:debugging`, choose
+**This Firefox**, click **Load Temporary Add-on** and choose the `.xpi`. It stays until Firefox restarts; it isn't
+in Mozilla's store yet.
+
+**By hand, if you can't use the store:** the same release has `glassy-companion-v2.21.6.zip`. Unzip it, open
+`chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the folder. A copy installed
+this way doesn't update by itself.
 
 Then click the Glassy icon in your toolbar and sign in with your Glassy account. On your own
 machine, choose **Change** beside the server first and set it to your Glassy's address
@@ -78,7 +81,7 @@ Glassy Capture works the same with a Glassy you run yourself. Set its address in
 settings and sign in there. A few things are at their best at home:
 
 - **Your Obsidian vault** in the popup: browse it, add to today's daily note, and send saves to the vault as Markdown. **Test connection** in the settings says whether Obsidian answers and whether the bridge to your Glassy is connected, so you can see which side to fix.
-- **Your agents.** What you save is there when they work. The extension's settings give a key and a setup in the shape Cursor and similar clients read; Glassy's own **Settings → Connections & data → Agent access (MCP)** gives a named key per agent and the setup for each app (Claude, Codex, Cursor, OpenCode and more). [Connect an agent](https://docs.glassy.fyi/02-core-features/integrations/mcp-server/#connect-an-agent).
+- **Your agents.** What you save is there when they work. The extension's settings give a key and a setup in the shape Cursor and similar clients read; Glassy's own **Settings → Connections & data → Connect your AI** gives a named key per agent and the setup for each app (Claude, Codex, Cursor, OpenCode and more). [Connect an agent](https://docs.glassy.fyi/02-core-features/integrations/mcp-server/#connect-an-agent).
 - **Other devices.** With [Tailscale](https://tailscale.com/), point the extension at your Glassy's tailnet address (`https://glassy.<tailnet>.ts.net`) and save from any computer you use. [How to reach it from other devices](https://github.com/0Reliance/glassy-selfhost/blob/main/docs/reach-it-from-other-devices.md).
 
 Not running your own yet? [Hand the guide to your agent](https://www.glassy.fyi/self-host): it installs
