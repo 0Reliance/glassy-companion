@@ -79,7 +79,7 @@ whether the test save was found and how you checked, and anything you could not 
 3. Tell them: removing the extension does not delete what they saved. Everything is in their
    Glassy, and a save still waiting offline on that browser goes with the extension.
 4. If they gave the extension a key to their Glassy, they can revoke it in Glassy under
-   **Settings → Connections & data → Agent access (MCP)**.
+   **Settings → Connections & data → Connect your AI**.
 
 ## Using it alongside them
 
@@ -88,7 +88,7 @@ whether the test save was found and how you checked, and anything you could not 
   note on it are part of the page's searchable text.
 - The extension's settings give a key and one setup, in the `url` and `headers` shape Cursor and
   similar clients read. For your own named key and the setup for your app, the person uses
-  Glassy's **Settings → Connections & data → Agent access (MCP)**. Connecting yourself is covered
+  Glassy's **Settings → Connections & data → Connect your AI**. Connecting yourself is covered
   in the self-host guide: https://github.com/0Reliance/glassy-selfhost/blob/main/agents/CONFIGURE.md,
   and every app's setup is at https://docs.glassy.fyi/02-core-features/integrations/mcp-server/.
 
