@@ -4,6 +4,7 @@
  */
 import { getToken, getBaseUrl, getActiveAccountId, getApiContext, clearAuth } from './auth.js'
 import { API_PATHS } from './constants.js'
+import { isAllowedServerUrl, SERVER_URL_RULE } from './urlUtils.js'
 
 /**
  * Core fetch wrapper. Handles auth headers, JSON encoding,
@@ -61,15 +62,8 @@ async function apiFetch(path, options = {}, _retryCount = 0) {
   const activeAccountId = accountOverride !== undefined ? accountOverride : context.activeAccountId
 
   // Enforce HTTPS, or allow HTTP for local/Tailscale self-hosted instances.
-  const _isHttps = /^https:\/\//i.test(baseUrl)
-  const _isSafeHttp = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(baseUrl) ||
-    /^http:\/\/(10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?\/?.*/i.test(baseUrl) ||
-    /^http:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net(:\d+)?$/i.test(baseUrl)
-  if (!_isHttps && !_isSafeHttp) {
-    throw Object.assign(
-      new ApiError(0, 'Server URL must use HTTPS, or be a local/Tailscale address (http://localhost, LAN IP, or *.ts.net).'),
-      { code: 'INSECURE_SERVER_URL' },
-    )
+  if (!isAllowedServerUrl(baseUrl)) {
+    throw Object.assign(new ApiError(0, SERVER_URL_RULE), { code: 'INSECURE_SERVER_URL' })
   }
 
   const url = `${baseUrl}${path}`

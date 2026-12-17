@@ -6,6 +6,7 @@
  *
  * User profile cache also lives in chrome.storage.local.
  */
+import { isAllowedServerUrl, SERVER_URL_RULE } from './urlUtils.js'
 import { STORAGE_KEYS, DEFAULT_BASE_URL, API_PATHS } from './constants.js'
 
 // Cap interactive auth requests (login, verify) so an unreachable/hanging
@@ -186,12 +187,8 @@ export async function setBaseUrl(url) {
   const clean = url.replace(/\/$/, '')
   // Accept HTTPS for any host, or HTTP for self-hosted local networks:
   // localhost, 127.0.0.1, [::1], private LAN (10/172.16/192.168), Tailscale (*.ts.net)
-  const isHttps = /^https:\/\//i.test(clean)
-  const isSafeHttp = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(clean) ||
-    /^http:\/\/(10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?\/?.*/i.test(clean) ||
-    /^http:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net(:\d+)?$/i.test(clean)
-  if (!isHttps && !isSafeHttp) {
-    throw new Error('Server URL must use HTTPS, or be a local/Tailscale address (http://localhost, LAN IP, or *.ts.net).')
+  if (!isAllowedServerUrl(clean)) {
+    throw new Error(SERVER_URL_RULE)
   }
   await chrome.storage.local.set({ [STORAGE_KEYS.baseUrl]: clean })
   // The contract cache carries the baseUrl inside its entry, so a stale manifest cannot

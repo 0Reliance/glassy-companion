@@ -61,3 +61,39 @@ export function isUnsavableUrl(url) {
   if (/^\d+$/.test(host)) return true // decimal IP notation
   return BLOCKED_IP_RANGES.some(re => re.test(host))
 }
+
+/**
+ * The one check for a Glassy server address, used when it is set and before every
+ * request: HTTPS to any host, or plain HTTP only to this computer, a private network
+ * address (10.x, 172.16–31.x, 192.168.x) or Tailscale (*.ts.net).
+ *
+ * It reads the parsed host. The regexes it replaces (2.21.6 and before, copied in
+ * auth.js and api.js) tested the raw text, and the private-network one had no end, so
+ * `http://10.0.0.1.example.com` passed and the sign-in token could go in the clear to a
+ * public host.
+ *
+ * @param {string} url
+ * @returns {boolean}
+ */
+export function isAllowedServerUrl(url) {
+  let u
+  try {
+    u = new URL(url)
+  } catch {
+    return false
+  }
+  if (u.username || u.password) return false
+  if (u.protocol === 'https:') return true
+  if (u.protocol !== 'http:') return false
+  const host = u.hostname.toLowerCase()
+  if (host === 'localhost' || host === '[::1]' || host === '::1') return true
+  const ip = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+  if (ip) {
+    const [a, b] = [Number(ip[1]), Number(ip[2])]
+    if (ip.slice(1).some(n => Number(n) > 255)) return false
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+  }
+  return /^([a-z0-9-]+\.)+ts\.net$/.test(host)
+}
+
+export const SERVER_URL_RULE = 'Server URL must use HTTPS, or be a local/Tailscale address (http://localhost, LAN IP, or *.ts.net).'

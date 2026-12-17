@@ -78,9 +78,11 @@ function buildFrontmatter(capture) {
     source: 'glassy-companion',
     captured_at: capture.capturedAt || new Date().toISOString(),
   }
-  if (capture.sourceUrl) fields.source_url = capture.sourceUrl
+  // Values are quoted (JSON strings are valid YAML), so a page address or a tag with
+  // ": " or "#" in it can't break the note's properties.
+  if (capture.sourceUrl) fields.source_url = JSON.stringify(String(capture.sourceUrl))
   if (capture.tags && capture.tags.length > 0) {
-    fields.tags = `[${capture.tags.join(', ')}]`
+    fields.tags = `[${capture.tags.map(t => JSON.stringify(String(t))).join(', ')}]`
   }
 
   let yaml = ''
@@ -97,7 +99,7 @@ function buildFrontmatter(capture) {
  */
 function sanitizeFilename(name) {
   return String(name)
-    .replace(/[<>:"/\\|?*]/g, '') // Remove invalid filename chars
+    .replace(/[<>:"/\\|?*#%^[\]]/g, '') // Remove invalid filename chars, and # % ^ [ ] that break the vault path or Obsidian links
     .replace(/\s+/g, '-')         // Spaces to hyphens
     .replace(/-+/g, '-')           // Collapse multiple hyphens
     .replace(/^-|-$/g, '')         // Trim leading/trailing hyphens

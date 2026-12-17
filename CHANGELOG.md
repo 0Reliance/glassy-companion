@@ -9,6 +9,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 No new permissions.
 
+### Security
+
+- **Text from a web page could show as live HTML in the popup's preview.** A page could
+  put, for example, a fake sign-in form inside the popup. Page text is now always shown as
+  text, links are kept only for http, https and mailto, and the popup refuses to send any
+  form anywhere.
+- **The server address check could be fooled.** `http://10.0.0.1.example.com` passed as a
+  private-network address, so the sign-in could go in the clear to a public host. The
+  address is now checked by its real host, in one place, when it is set and before every
+  request.
+- **The Obsidian bridge could be pointed at another host.** It now refuses a path from
+  your Glassy that would leave your Obsidian address, never lets your Glassy replace the
+  Obsidian key, and falls back to plain HTTP only on this computer.
+- **The background answered any part of the extension.** A page's content script can now
+  ask only for screenshots; saving, searching, deleting and signing out answer only the
+  popup and side panel.
+- **Notes pushed to Obsidian:** page addresses and tags are quoted in the note's
+  properties, and `#`, `%`, `^`, `[`, `]` are removed from file names.
 ### Fixed
 
 - **Saves made while your Glassy was down could be lost.** A queued save was tried once a

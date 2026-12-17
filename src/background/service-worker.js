@@ -610,7 +610,25 @@ function notifyDroppedSaves(dropped) {
 
 // ── Message handler ──────────────────────────────────────────────────────────
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+// What a page's content script may ask for. Everything else (saving, searching the
+// library, deleting, signing out) only answers the extension's own popup and side panel,
+// so a page whose renderer is compromised can't use the content script to reach it.
+const CONTENT_SCRIPT_MESSAGES = new Set(['CAPTURE_REGION', 'CAPTURE_SCREENSHOT_INTERNAL', 'CONTENT_SCRIPT_ERROR'])
+
+function isTrustedSender(message, sender) {
+  if (!sender || sender.id !== chrome.runtime.id) return false
+  // The extension's own pages (popup, side panel, or one opened in a tab) have an
+  // extension address; a content script has the page's.
+  const ownPage = typeof sender.url === 'string' && !!globalThis.location?.origin && sender.url.startsWith(`${globalThis.location.origin}/`)
+  if (sender.tab && !ownPage) return CONTENT_SCRIPT_MESSAGES.has(message?.type)
+  return true
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!isTrustedSender(message, sender)) {
+    sendResponse({ ok: false, error: 'Not allowed' })
+    return false
+  }
   handleMessage(message).then(sendResponse).catch(err => {
     sendResponse({ ok: false, error: err.message })
   })

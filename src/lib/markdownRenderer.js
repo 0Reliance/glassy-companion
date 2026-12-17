@@ -17,13 +17,36 @@ function esc(s) {
 
 // ── Inline rendering ──────────────────────────────────────────────────────
 
-function renderInline(text) {
+// Only these link and image addresses are kept; anything else (javascript:, data: for
+// links, chrome-extension:) renders as plain text.
+function safeHref(url) {
+  return /^(https?:|mailto:)/i.test(url) ? url : null
+}
+function safeSrc(url) {
+  return /^(https?:|data:image\/(png|jpe?g|gif|webp);)/i.test(url) ? url : null
+}
+
+function renderInline(raw) {
+  // Links and images are cut out first and kept as finished, escaped HTML; then the
+  // rest of the text is escaped BEFORE any markup is added. Until 2.21.7 only the link
+  // and image parts were escaped, so text from a web page (`<form …>`, `<img …>`) was
+  // shown as live HTML in the popup's preview.
+  const parts = []
+  const keep = (html) => `\u0000${parts.push(html) - 1}\u0000`
+  let text = String(raw).replace(/\u0000/g, '')
   // Images
-  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g,
-    (_, alt, src, title) => `<img src="${esc(src)}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''} style="max-width:100%;border-radius:6px;margin:8px 0" />`)
+  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (whole, alt, src, title) => {
+    const ok = safeSrc(src)
+    if (!ok) return esc(alt || '')
+    return keep(`<img src="${esc(ok)}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''} style="max-width:100%;border-radius:6px;margin:8px 0" />`)
+  })
   // Links
-  text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g,
-    (_, label, href, title) => `<a href="${esc(href)}"${title ? ` title="${esc(title)}"` : ''} target="_blank" rel="noopener noreferrer" style="color:#818cf8">${esc(label)}</a>`)
+  text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (whole, label, href, title) => {
+    const ok = safeHref(href)
+    if (!ok) return keep(esc(label))
+    return keep(`<a href="${esc(ok)}"${title ? ` title="${esc(title)}"` : ''} target="_blank" rel="noopener noreferrer" style="color:#818cf8">${esc(label)}</a>`)
+  })
+  text = esc(text)
   // Bold + italic (bold first so *** doesn't break)
   text = text.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
   text = text.replace(/___(.+?)___/g, '<strong><em>$1</em></strong>')
@@ -37,7 +60,7 @@ function renderInline(text) {
   text = text.replace(/==(.+?)==/g, '<mark>$1</mark>')
   // Inline code
   text = text.replace(/`([^`]+)`/g, '<code style="background:rgba(255,255,255,0.06);padding:1px 5px;border-radius:3px;font-size:0.9em">$1</code>')
-  return text
+  return text.replace(/\u0000(\d+)\u0000/g, (_, i) => parts[Number(i)] ?? '')
 }
 
 // ── Block rendering ───────────────────────────────────────────────────────

@@ -151,13 +151,28 @@ beforeEach(() => {
   Object.keys(sessionStore).forEach(k => delete sessionStore[k])
 })
 
-function sendMessage(message) {
+function sendMessage(message, sender = { id: 'test-ext-id' }) {
   return new Promise((resolve) => {
     for (const fn of handlers.onMessage) {
-      fn(message, {}, resolve)
+      fn(message, sender, resolve)
     }
   })
 }
+
+describe('service-worker.js — who may send messages', () => {
+  it('answers a page content script only for screenshots and error reports', async () => {
+    const page = { id: 'test-ext-id', tab: { id: 7 } }
+    expect(await sendMessage({ type: 'SEARCH_BOOKMARKS', query: 'x' }, page)).toEqual({ ok: false, error: 'Not allowed' })
+    expect(await sendMessage({ type: 'LOGOUT' }, page)).toEqual({ ok: false, error: 'Not allowed' })
+    expect(searchBookmarks).not.toHaveBeenCalled()
+    expect(clearAuth).not.toHaveBeenCalled()
+    expect(await sendMessage({ type: 'CONTENT_SCRIPT_ERROR', payload: {} }, page)).toEqual({ ok: true })
+  })
+
+  it('refuses another extension', async () => {
+    expect(await sendMessage({ type: 'GET_QUEUE_LENGTH' }, { id: 'someone-else' })).toEqual({ ok: false, error: 'Not allowed' })
+  })
+})
 
 describe('service-worker.js — message handler', () => {
   describe('SAVE_PAGE', () => {
