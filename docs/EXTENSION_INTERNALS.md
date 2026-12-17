@@ -26,6 +26,8 @@
 > routes to login instead of stranding a logged-in shell. Requires glassy-dash v2.40.2+ for `mcp.mounted` and
 > v2.40.5+ for `capabilities.vault`; against older servers both fail closed.
 
+> **v2.21.8 (2026-12-17):** The offline-sync alarm exists only while saves wait (`syncOfflineAlarm`). Sign-out clears account-scoped caches and drafts. `"incognito": "not_allowed"`. Dead code removed (tagIntelligence, SAVE_PAGE, delegateCapture, dequeue/incrementAttempts).
+>
 > **v2.21.7 (2026-12-17):** The offline queue keeps a save until it sends. A retryable failure backs off per item (1, 2, 4 … 60 min, `offlineQueue.retryDelayMs`) and ends that flush pass; nothing is dropped for failing. Each item records `baseUrl` and `accountId` and is sent there (`apiFetch` takes an `accountId` option); items for another server wait. Queue writes run one at a time. Permanent refusals and storage trims raise a notification. The worker answers content scripts only for screenshots and error reports, and one `isAllowedServerUrl` (urlUtils.js) checks the server address by host.
 >
 > **v2.21.6 (2026-12-05):** The offscreen document is gone. It never ran (the extension doesn't ask for the `offscreen` permission, decided 13 Nov 2026), so every capture, queue flush, crop and Obsidian bridge call already took the worker path. The bridge now keeps one SSE connection (the 30-second alarm used to open another each tick), and Test connection calls Obsidian directly instead of asking the missing document. Notes below that describe the offscreen document are history.

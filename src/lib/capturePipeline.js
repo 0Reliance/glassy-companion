@@ -1,8 +1,8 @@
 /**
  * Capture Pipeline — shared metadata enrichment and Markdown assembly
  *
- * Used by both the service worker (legacy fallback) and the offscreen document
- * so both paths produce identical capture items. This prevents logic drift.
+ * Used by the service worker for saves started from the right-click menu and the
+ * keyboard shortcut.
  */
 
 import { assemblePremiumMarkdown } from './premiumMarkdown.js'

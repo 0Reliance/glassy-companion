@@ -31,7 +31,9 @@ async function queueSave(type, payload) {
     const { baseUrl, activeAccountId } = await getApiContext()
     context = { baseUrl: normalizeBaseUrl(baseUrl), accountId: activeAccountId || null }
   } catch { /* queue without a context: the flush then uses whatever is current */ }
-  return enqueue(type, payload, context)
+  const item = await enqueue(type, payload, context)
+  await ensureOfflineSyncAlarm().catch(() => {})
+  return item
 }
 
 function normalizeBaseUrl(url) {
@@ -137,13 +139,6 @@ async function ensureContentScript(tabId, tabUrl) {
 }
 
 // ── Capture processing ───────────────────────────────────────────────────────
-// Captures are processed here, in the worker. Until 2.21.6 an offscreen-document path
-// sat in front of this one; the extension never asked for the `offscreen` permission
-// (decided 13 Nov 2026), so it never ran and every save already came here.
-function delegateCapture(payload, tab) {
-  return processCaptureInServiceWorker(payload, tab)
-}
-
 /** Build the capture, then save it (online) or queue it (offline or a recoverable failure). */
 async function processCaptureInServiceWorker(payload, tab) {
   const token = await getToken()
@@ -209,7 +204,7 @@ async function processCaptureInServiceWorker(payload, tab) {
 
 chrome.runtime.onInstalled.addListener(() => {
   registerContextMenus()
-  ensureOfflineSyncAlarm().catch(() => {})
+  syncOfflineAlarm().catch(() => {})
   keepSessionFresh()
   // Start the Obsidian bridge if it's enabled — the service worker just woke up
   startObsidianBridge().catch(() => {})
@@ -217,22 +212,32 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onStartup.addListener(() => {
   registerContextMenus()
-  ensureOfflineSyncAlarm().catch(() => {})
+  syncOfflineAlarm().catch(() => {})
   keepSessionFresh()
   // Reconnect the Obsidian bridge on browser startup
   startObsidianBridge().catch(() => {})
 })
 
-ensureOfflineSyncAlarm().catch(() => {})
+syncOfflineAlarm().catch(() => {})
 keepSessionFresh()
 // Best-effort bridge connect on SW wake
 startObsidianBridge().catch(() => {})
 
+// The queue's 1-minute alarm exists only while something is queued. Until 2.21.8 it ran
+// forever, waking the worker every minute (and with it session renewal and the bridge
+// check) even with nothing to send.
 async function ensureOfflineSyncAlarm() {
   const existingAlarm = await chrome.alarms.get(ALARM_OFFLINE_SYNC)
   if (!existingAlarm) {
     await chrome.alarms.create(ALARM_OFFLINE_SYNC, { periodInMinutes: 1 })
   }
+}
+
+/** Start the queue alarm if saves are waiting, stop it if none are. */
+async function syncOfflineAlarm() {
+  const queue = await getQueue()
+  if (queue.length > 0) await ensureOfflineSyncAlarm()
+  else await chrome.alarms.clear(ALARM_OFFLINE_SYNC)
 }
 
 function registerContextMenus() {
@@ -383,7 +388,7 @@ async function backgroundSave(mode, payload, tab) {
     ...payload
   }
 
-  const result = await delegateCapture(captureItem, tab)
+  const result = await processCaptureInServiceWorker(captureItem, tab)
 
   if (!result?.ok) {
     const err = result
@@ -473,7 +478,7 @@ async function saveHighlightFromContext(tab) {
     capturedAt: new Date().toISOString(),
     contentType: 'bookmark',
   }
-  const result = await delegateCapture(captureItem, tab)
+  const result = await processCaptureInServiceWorker(captureItem, tab)
   if (result?.ok) {
     captureId = result.data?.id
   } else if (result?.status === 409 && result?.body?.id) {
@@ -517,7 +522,10 @@ chrome.alarms.onAlarm.addListener(async alarm => {
 
   try {
     const queue = await getQueue()
-    if (queue.length === 0) return
+    if (queue.length === 0) {
+      await chrome.alarms.clear(ALARM_OFFLINE_SYNC).catch(() => {})
+      return
+    }
     const token = await getToken()
     if (!token) return
 
@@ -575,6 +583,7 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     // instead of storing it again. Older servers only dedupe bookmarks and captures
     // by URL; a re-sent note or document can still land twice there.
     await applyFlushOutcomes({ remove: toRemove, increment: toIncrement, now })
+    if (toRemove.size > 0) await syncOfflineAlarm().catch(() => {})
     if (dropped.length) notifyDroppedSaves(dropped)
   } finally {
     _queueFlushing = false
@@ -637,9 +646,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 async function handleMessage(message) {
   switch (message.type) {
-    case 'SAVE_PAGE':
-      return savePageFromPopup(message.payload)
-
     case 'SAVE_CAPTURE': {
       const item = message.payload
       if (!item.contentMarkdown && item.captureMode !== 'selection') {
@@ -682,6 +688,16 @@ async function handleMessage(message) {
     case 'LOGOUT':
       await clearAuth()
       await clearQueue()
+      // What the signed-in person left on this browser goes too: the account's
+      // collections and tags, unsent drafts, a screenshot or clip waiting for the popup.
+      // The server address, settings and the Obsidian connection stay: they belong to
+      // this browser, not to the account.
+      await invalidateAccountScopedCaches().catch(() => {})
+      await chrome.storage.local.remove([
+        'glassy_note_draft', 'glassy_bookmark_draft', 'glassy_pending_screenshot',
+        'glassy_pending_element', 'glassy_tag_frequencies',
+      ]).catch(() => {})
+      await syncOfflineAlarm().catch(() => {})
       await chrome.storage.session.remove('glassy_badge_count')
       await chrome.action.setBadgeText({ text: '' })
       // Drop saved-URL checkmark cache so a re-login on a different account
@@ -886,9 +902,6 @@ async function saveNoteFromPopup(payload) {
   return popupSaveWithQueue(saveNote, payload, 'note')
 }
 
-async function savePageFromPopup(payload) {
-  return popupSaveWithQueue(saveDocument, payload, 'document')
-}
 
 async function searchBookmarksFromPopup(q) {
   try {

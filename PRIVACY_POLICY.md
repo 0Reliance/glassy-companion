@@ -10,6 +10,7 @@ Glassy Capture is a browser extension that saves pages, links, highlights and no
 - The extension has no analytics, no ads and no tracking, and sends nothing to anyone else.
 - It reads a page when you open Glassy Capture on it, or save, highlight or capture it, and, while the side panel is open, each page you switch to. Otherwise it sends no page address, unless you turn on the saved-page mark (off unless you choose it).
 - Your data is not sold, and is not used for anything except the features described here.
+- It does not run in private (incognito) windows, even if you allow extensions there.
 
 ## What the extension sends, and when
 

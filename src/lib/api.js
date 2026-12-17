@@ -200,24 +200,11 @@ export class ApiError extends Error {
 
 // ── Extension API ──────────────────────────────────────────────────────────────
 
+
+
 /** GET /api/ext/me — fetch current user with entitlements and Keep stats. */
 export function fetchMe() {
   return apiFetch(API_PATHS.me)
-}
-
-/** GET /api/ext/ping — health check (no auth required). */
-export async function pingServer() {
-  const baseUrl = await getBaseUrl()
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 10_000)
-  try {
-    const res = await fetch(`${baseUrl}${API_PATHS.ping}`, { signal: controller.signal })
-    return res.ok
-  } catch {
-    return false
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 /** GET /api/ext/collections — list user bookmark collections. */
@@ -288,12 +275,6 @@ export function deleteBookmark(id) {
   return apiFetch(`${API_PATHS.bookmarks}/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-/**
- * GET /api/ext/bookmarks/:id/highlights — list highlights for a bookmark.
- */
-export function fetchHighlights(id) {
-  return apiFetch(`${API_PATHS.bookmarks}/${encodeURIComponent(id)}/highlights`)
-}
 
 /**
  * POST /api/ext/bookmarks/:id/highlights — create a highlight.
@@ -302,12 +283,6 @@ export function createHighlight(id, payload) {
   return apiFetch(`${API_PATHS.bookmarks}/${encodeURIComponent(id)}/highlights`, { method: 'POST', body: stampSaveKey(payload) })
 }
 
-/**
- * DELETE /api/ext/highlights/:id — delete a highlight.
- */
-export function deleteHighlight(id) {
-  return apiFetch(`${API_PATHS.highlightsDelete.replace(':id', encodeURIComponent(id))}`, { method: 'DELETE' })
-}
 
 /**
  * GET /api/ext/tags — list all tags for autocomplete.
@@ -373,19 +348,7 @@ export function fetchCaptureRules() {
   return apiFetch(API_PATHS.captureRules)
 }
 
-/**
- * PATCH /api/items/:id — update item lifecycle (status, archive, pin).
- */
-export function updateItemLifecycle(id, updates) {
-  return apiFetch(`${API_PATHS.items}/${encodeURIComponent(id)}`, { method: 'PATCH', body: updates })
-}
 
-/**
- * POST /api/items/:id/promote — promote an item to a public candidate.
- */
-export function promoteItem(id) {
-  return apiFetch(`${API_PATHS.items}/${encodeURIComponent(id)}/promote`, { method: 'POST' })
-}
 
 // ── Knowledge Base (Second Brain) ──────────────────────────────────────────────
 
