@@ -5,9 +5,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased] — for 2.21.7
+## [2.21.7] — 2026-12-17 — Saves made while your Glassy is down are kept, and security fixes
 
-No new permissions.
+No new permissions. Works with any Glassy that 2.21.6 works with.
 
 ### Security
 
@@ -27,6 +27,11 @@ No new permissions.
   popup and side panel.
 - **Notes pushed to Obsidian:** page addresses and tags are quoted in the note's
   properties, and `#`, `%`, `^`, `[`, `]` are removed from file names.
+### Changed
+
+- **Connect your AI.** Messages about AI keys now name the Glassy page by its name since
+  Glassy 2.73.0, Settings → Connections & data → Connect your AI (was "Agent access (MCP)").
+
 ### Fixed
 
 - **Saves made while your Glassy was down could be lost.** A queued save was tried once a
