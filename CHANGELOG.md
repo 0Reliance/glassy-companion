@@ -5,6 +5,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased] — for 2.21.7
+
+No new permissions.
+
+### Fixed
+
+- **Saves made while your Glassy was down could be lost.** A queued save was tried once a
+  minute and dropped after five failures, so five minutes of downtime lost what you saved
+  meanwhile, without a word. A save that fails for a reason that can pass (no network,
+  Glassy down or busy) now stays queued until it sends. Each failed try waits longer before
+  the next (1, 2, 4 … up to 60 minutes), and while your Glassy is down the extension sends
+  one request a minute, not one per queued save. The queue keeps its 200-save limit.
+- **A queued save could land in the wrong place.** It went to whichever account and Glassy
+  were current when it finally sent. It now goes to the account and Glassy it was saved
+  for; saves for another Glassy wait until you are signed in there again.
+- **A queued save your Glassy refused was dropped silently.** You now get a notification
+  naming it and saying why (for example, the account can't save on that Glassy).
+- **The storage check never ran.** Its 6-hour timer was restarted every time the extension
+  woke, which is every minute.
+
 ## [2.21.6] — 2026-12-05 — The Obsidian bridge keeps one connection, and Test connection works
 
 No new permissions. Works with any Glassy that 2.21.5 works with.

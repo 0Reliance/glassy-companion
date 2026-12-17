@@ -6,7 +6,10 @@ import {
   enqueue,
   getQueue,
   incrementAttempts,
+  isDue,
   MAX_QUEUE_SIZE,
+  retryDelayMs,
+  RETRY_MAX_MS,
   QueueFullError,
   trimQueueTo,
 } from '../offlineQueue.js'
@@ -164,5 +167,35 @@ describe('offlineQueue', () => {
       await expect(trimQueueTo(50)).resolves.toBe(1)
       await expect(getQueue()).resolves.toHaveLength(1)
     })
+  })
+
+  it('waits longer after each failed try, up to an hour, and never drops the save', async () => {
+    expect(retryDelayMs(1)).toBe(60_000)
+    expect(retryDelayMs(2)).toBe(120_000)
+    expect(retryDelayMs(3)).toBe(240_000)
+    expect(retryDelayMs(7)).toBe(RETRY_MAX_MS)
+    expect(retryDelayMs(500)).toBe(RETRY_MAX_MS)
+
+    const item = await enqueue('capture', { sourceUrl: 'https://example.com' })
+    const now = 1_000_000
+    for (let i = 0; i < 12; i++) await applyFlushOutcomes({ increment: [item.id], now })
+    const [stored] = await getQueue()
+    expect(stored.attempts).toBe(12)
+    expect(stored.nextAttemptAt).toBe(now + RETRY_MAX_MS)
+    expect(isDue(stored, now)).toBe(false)
+    expect(isDue(stored, now + RETRY_MAX_MS)).toBe(true)
+  })
+
+  it('treats saves queued before 2.21.7 (no nextAttemptAt) as due', () => {
+    expect(isDue({ id: 'x', attempts: 4 })).toBe(true)
+  })
+
+  it('records the Glassy and account a save was queued for', async () => {
+    await enqueue('note', { title: 't' }, { baseUrl: 'https://app.glassy.fyi', accountId: 'acct-1' })
+    await enqueue('note', { title: 'u' })
+    const [a, b] = await getQueue()
+    expect(a).toMatchObject({ baseUrl: 'https://app.glassy.fyi', accountId: 'acct-1', nextAttemptAt: 0 })
+    expect('baseUrl' in b).toBe(false)
+    expect('accountId' in b).toBe(false)
   })
 })
