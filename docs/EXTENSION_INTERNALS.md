@@ -376,18 +376,17 @@ export function toRulesArray(payload) {
 ```
 Whenever wiring a NEW server endpoint into the popup, assert the exact response shape in a test (fixture from the real route contract), never assume bare arrays/objects.
 
-### Rule 9: Queue-flush outcome contract — `ok:true` to remove, `paused:true` to halt (learned from v2.17.1 release-gate review)
+### Rule 9: Queue-flush outcomes — one place decides (rewritten for v2.21.7)
 
-The offline-queue flush is split across two contexts: the offscreen document performs each save (`flushQueueItem`) and the service worker owns ALL queue mutation (`applyFlushOutcomes`). Their result-shape contract MUST stay in lockstep:
+The service worker does the whole flush (`flushOfflineQueue`): it sends each due item for the current server, asks `planQueueFailure` (savePolicy.js) what a failure means, and then applies every outcome in one `applyFlushOutcomes({ remove, increment, now })` call under the queue lock, so saves queued during the flush are kept.
 
-| Outcome | Offscreen returns | SW action |
+| Outcome | Policy action | Worker action |
 |---|---|---|
-| Synced | `{ ok:true, synced:true }` | remove |
-| Policy drop (duplicate/entitlement/gone) | `{ ok:true, dropped:true, reason }` | remove |
-| Max attempts (≥5) | `{ ok:true, dropped:true, reason:'max_attempts' }` | remove |
-| Retryable (5xx/network/429) | `{ ok:false, retry:true }` | increment attempts |
-| Auth failure (401) — policy says **pause** | `{ ok:false, paused:true, reason:'auth' }` | halt loop, keep item AND all following items queued |
+| Synced | — | remove |
+| Refused for good (duplicate, entitlement, gone, other errors) | `drop` | remove, then one notification (`notifyDroppedSaves`) |
+| Retryable (5xx, network, 429, no status) | `retry` | only this item: `attempts + 1`, `nextAttemptAt = now + retryDelayMs(attempts)` (1, 2, 4 … 60 min); stop this pass |
+| Signed out / wrong server address (401, `INSECURE_SERVER_URL`) | `pause` | stop this pass, nothing changed |
 
-The v2.17.0 bug: drops/pauses were reported as `{ ok:false, dropped:true }`, which the SW's removal condition (`res.ok && (res.synced || res.dropped)`) never matched — so "drop" items were pointlessly retried 5× and "pause" items were lost after 5 attempts instead of surviving until re-login. If you add a new flush outcome, extend BOTH sides and the regression tests in `service-worker.test.js` + `offscreen.test.js` in the same change.
+There is no attempt limit: a retryable save is never dropped for failing (the 2.21.6 bug dropped it after 5 tries). Items made for another server wait until that server is set again; each item is sent with the account it was made for (`accountId`), whichever account is active. If you add an outcome, extend `planQueueFailure`, the flush, and the tests in `service-worker.test.js` and `savePolicy.test.js` in the same change.
 
 Related parity rule: **every save entry point must queue through `planBackgroundSaveFailure`.** Popup saves joined this contract in v2.17.1 (`popupSaveWithQueue`); a save path that surfaces a raw network error instead of queueing silently loses captures when the user is offline.
