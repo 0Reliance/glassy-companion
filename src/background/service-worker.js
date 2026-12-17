@@ -223,7 +223,7 @@ keepSessionFresh()
 // Best-effort bridge connect on SW wake
 startObsidianBridge().catch(() => {})
 
-// The queue's 1-minute alarm exists only while something is queued. Until 2.22.0 it ran
+// The queue's 1-minute alarm exists only while something is queued. Until 2.21.8 it ran
 // forever, waking the worker every minute (and with it session renewal and the bridge
 // check) even with nothing to send.
 async function ensureOfflineSyncAlarm() {

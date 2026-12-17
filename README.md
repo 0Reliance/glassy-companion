@@ -8,7 +8,7 @@ you and your agents can find them. Free, for your Glassy on [our cloud](https://
 
 <img src="store/screenshots/01-save.png" alt="Glassy Capture open over an article, “How to keep a sourdough starter alive”: the page’s title, the Baking collection, the tags sourdough and bread, and a Save button" width="100%">
 
-[![Version](https://img.shields.io/badge/version-2.21.7-6366f1?style=flat-square)](https://github.com/0Reliance/glassy-companion/releases/latest)
+[![Version](https://img.shields.io/badge/version-2.21.8-6366f1?style=flat-square)](https://github.com/0Reliance/glassy-companion/releases/latest)
 [![Chrome, Edge, Brave, Opera, Firefox](https://img.shields.io/badge/browsers-Chrome%20·%20Edge%20·%20Brave%20·%20Opera%20·%20Firefox-0c0c14?style=flat-square)](#install)
 [![For AI agents](https://img.shields.io/badge/for%20AI%20agents-AGENTS.md-6a82ff?style=flat-square)](AGENTS.md)
 [![Privacy](https://img.shields.io/badge/privacy-policy-38bdf8?style=flat-square)](PRIVACY_POLICY.md)
@@ -23,12 +23,12 @@ or [run Glassy on your own machine](https://github.com/0Reliance/glassy-selfhost
 **Chrome, Edge, Brave, Arc or Opera:** install it from the
 [Chrome Web Store](https://chromewebstore.google.com/detail/dbdmdlnpfingmednklnecjicldfinjlh). It updates by itself.
 
-**Firefox 140 or newer:** download `glassy-companion-v2.21.7-firefox.xpi` from the
+**Firefox 140 or newer:** download `glassy-companion-v2.21.8-firefox.xpi` from the
 [latest release](https://github.com/0Reliance/glassy-companion/releases/latest), open `about:debugging`, choose
 **This Firefox**, click **Load Temporary Add-on** and choose the `.xpi`. It stays until Firefox restarts; it isn't
 in Mozilla's store yet.
 
-**By hand, if you can't use the store:** the same release has `glassy-companion-v2.21.7.zip`. Unzip it, open
+**By hand, if you can't use the store:** the same release has `glassy-companion-v2.21.8.zip`. Unzip it, open
 `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the folder. A copy installed
 this way doesn't update by itself.
 

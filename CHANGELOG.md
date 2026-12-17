@@ -5,9 +5,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased] — for 2.22.0
+## [2.21.8] — 2026-12-17 — Quieter in the background, nothing from private windows, sign-out clears leftovers
 
-No new permissions.
+No new permissions. Includes everything in 2.21.7, which was not sent to the stores on its own.
 
 ### Changed
 
