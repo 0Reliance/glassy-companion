@@ -2,9 +2,9 @@
  * Glassy Capture — Service Worker (Manifest V3)
  */
 
-import { getToken, verifyToken, clearAuth, setActiveAccountId, getActiveAccountId, getCachedUser, renewSessionIfDue } from '../lib/auth.js'
+import { getToken, verifyToken, clearAuth, setActiveAccountId, getActiveAccountId, getCachedUser, renewSessionIfDue, getApiContext } from '../lib/auth.js'
 import { saveBookmark, saveNote, saveDocument, searchBookmarks, checkUrl, saveCapture, createHighlight, deleteBookmark } from '../lib/api.js'
-import { enqueue, getQueue, applyFlushOutcomes, clearQueue, trimQueueTo } from '../lib/offlineQueue.js'
+import { enqueue, getQueue, applyFlushOutcomes, clearQueue, trimQueueTo, isDue } from '../lib/offlineQueue.js'
 import { getSettings, invalidateAccountScopedCaches } from '../lib/cache.js'
 import { planBackgroundSaveFailure, planQueueFailure } from './savePolicy.js'
 import { assemblePremiumMarkdown } from '../lib/premiumMarkdown.js'
@@ -20,6 +20,23 @@ import {
 import { buildCaptureItem } from '../lib/capturePipeline.js'
 import { startBridge as startObsidianBridge, stopBridge as stopObsidianBridge } from '../lib/obsidianBridge.js'
 import { pushCaptureToVault, isPushAvailable } from '../lib/obsidianPush.js'
+
+/**
+ * Queue a save, recording the Glassy and the account it was made for, so the flush sends
+ * it there even if the person switches account or server before it goes.
+ */
+async function queueSave(type, payload) {
+  let context = {}
+  try {
+    const { baseUrl, activeAccountId } = await getApiContext()
+    context = { baseUrl: normalizeBaseUrl(baseUrl), accountId: activeAccountId || null }
+  } catch { /* queue without a context: the flush then uses whatever is current */ }
+  return enqueue(type, payload, context)
+}
+
+function normalizeBaseUrl(url) {
+  return String(url || '').replace(/\/+$/, '')
+}
 
 // ── Storage Quota Monitoring alarm name ────────────────────────────────────
 // Defined here (not at the bottom of the file) so the alarm listener can
@@ -141,7 +158,7 @@ async function processCaptureInServiceWorker(payload, tab) {
   // Save (online) or queue (offline)
   if (!navigator.onLine) {
     try {
-      const queued = await enqueue('capture', captureItem)
+      const queued = await queueSave('capture', captureItem)
       return { ok: true, queued: true, itemId: queued.id }
     } catch (err) {
       return { ok: false, error: err.message, code: err.code }
@@ -178,7 +195,7 @@ async function processCaptureInServiceWorker(payload, tab) {
     const plan = planBackgroundSaveFailure(err)
     if (plan.queue) {
       try {
-        const queued = await enqueue('capture', captureItem)
+        const queued = await queueSave('capture', captureItem)
         return { ok: true, queued: true, itemId: queued.id, reason: plan.kind }
       } catch (queueErr) {
         return { ok: false, error: queueErr.message, code: queueErr.code }
@@ -373,7 +390,7 @@ async function backgroundSave(mode, payload, tab) {
     const failurePlan = planBackgroundSaveFailure(err)
     if (failurePlan.queue) {
       try {
-        await enqueue('capture', captureItem)
+        await queueSave('capture', captureItem)
         const queuedReason = failurePlan.kind === 'auth'
           ? 'Sign in again to sync your queued saves.'
           : 'Save will retry automatically.'
@@ -504,22 +521,30 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     const token = await getToken()
     if (!token) return
 
+    let currentBaseUrl = null
+    try { currentBaseUrl = normalizeBaseUrl((await getApiContext()).baseUrl) } catch { /* keep null */ }
+    const now = Date.now()
+
     const toRemove = new Set()
     const toIncrement = new Set()
+    const dropped = [] // saves Glassy refused for good: told to the person, never silent
     // 'pause' (auth failure) halts the entire flush: remaining items stay
     // queued untouched and sync after the user re-authenticates. Nothing is dropped on pause.
     let flushPaused = false
 
-    for (const item of queue) {
-      if (item.attempts >= 5) {
-        toRemove.add(item.id)
-        continue
-      }
+    // A save that fails for a reason that can pass (Glassy down, network, busy) is never
+    // dropped (until 2.21.7 it was, after five tries: about five minutes of downtime).
+    // It waits longer after each failure (offlineQueue.retryDelayMs). The first such
+    // failure also ends this pass: when one save can't reach Glassy the rest won't
+    // either, so a Glassy that is down gets one request a tick, not one per queued save.
+    const pending = queue.filter(item => isDue(item, now) && sameServer(item, currentBaseUrl))
+    for (const item of pending) {
+      const opts = 'accountId' in item ? { accountId: item.accountId } : {}
       try {
-        if (item.type === 'capture') await saveCapture(item.payload)
-        else if (item.type === 'bookmark') await saveBookmark(item.payload)
-        else if (item.type === 'page' || item.type === 'document') await saveDocument(item.payload)
-        else await saveNote(item.payload)
+        if (item.type === 'capture') await saveCapture(item.payload, opts)
+        else if (item.type === 'bookmark') await saveBookmark(item.payload, opts)
+        else if (item.type === 'page' || item.type === 'document') await saveDocument(item.payload, opts)
+        else await saveNote(item.payload, opts)
         toRemove.add(item.id)
       } catch (err) {
         const failurePlan = planQueueFailure(err)
@@ -527,8 +552,14 @@ chrome.alarms.onAlarm.addListener(async alarm => {
           flushPaused = true
           break // keep this item AND all following items queued
         }
-        if (failurePlan.action === 'retry') toIncrement.add(item.id)
-        else toRemove.add(item.id)
+        if (failurePlan.action === 'retry') {
+          // Only this save waits longer. The rest are untouched and get their turn on
+          // the next ticks, so one save that keeps failing can't hold the others back.
+          toIncrement.add(item.id)
+          break
+        }
+        toRemove.add(item.id)
+        if (failurePlan.kind !== 'duplicate') dropped.push({ item, kind: failurePlan.kind, err })
       }
     }
     if (flushPaused) {
@@ -543,11 +574,39 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     // already stored it (glassy ≥ 2.65.29) answers the re-send with the first answer
     // instead of storing it again. Older servers only dedupe bookmarks and captures
     // by URL; a re-sent note or document can still land twice there.
-    await applyFlushOutcomes({ remove: toRemove, increment: toIncrement })
+    await applyFlushOutcomes({ remove: toRemove, increment: toIncrement, now })
+    if (dropped.length) notifyDroppedSaves(dropped)
   } finally {
     _queueFlushing = false
   }
 })
+
+/**
+ * A queued save goes only to the Glassy it was made for. Saves queued for another
+ * server stay queued (they send when the person signs back in there). Saves from before
+ * 2.21.7 carry no server and go to the current one, as they always did.
+ */
+function sameServer(item, currentBaseUrl) {
+  if (!item?.baseUrl || !currentBaseUrl) return true
+  return normalizeBaseUrl(item.baseUrl) === currentBaseUrl
+}
+
+/** Tell the person about queued saves their Glassy refused for good. */
+function notifyDroppedSaves(dropped) {
+  const first = dropped[0]
+  const what = dropped.length === 1
+    ? `“${first.item.payload?.title || first.item.payload?.sourceUrl || first.item.payload?.url || 'A save'}”`
+    : `${dropped.length} saves`
+  const sameReason = dropped.every(d => d.kind === first.kind)
+  let why
+  switch (sameReason ? first.kind : 'mixed') {
+    case 'entitlement': why = 'your account can’t save this on this Glassy.'; break
+    case 'gone': why = 'that account is no longer active.'; break
+    case 'mixed': why = 'your Glassy refused them.'; break
+    default: why = `your Glassy refused it${first.err?.status ? ` (error ${first.err.status})` : ''}.`
+  }
+  showNotification('Glassy — Queued save not kept', `${what} waited offline and wasn’t saved: ${why}`, 'error')
+}
 
 // ── Message handler ──────────────────────────────────────────────────────────
 
@@ -763,7 +822,7 @@ async function popupSaveWithQueue(saveFn, payload, queueType) {
     const plan = planBackgroundSaveFailure(err)
     if (plan.queue) {
       try {
-        await enqueue(queueType, payload)
+        await queueSave(queueType, payload)
         return { ok: true, queued: true, reason: plan.kind }
       } catch (queueErr) {
         return { ok: false, error: queueErr.message, code: queueErr.code }
@@ -1018,6 +1077,10 @@ async function checkStorageQuota() {
         if (queue.length > 50) {
           await trimQueueTo(50)
           console.log('[Glassy] Trimmed offline queue from', queue.length, 'to 50 items')
+          // Never silent: these saves are gone, so say how many.
+          const n = queue.length - 50
+          showNotification('Glassy — Queued saves not kept',
+            `The browser's storage for the extension is nearly full, so the ${n} oldest saves waiting to send were removed. Open your Glassy to check what arrived.`, 'error')
         }
       } catch (queueErr) {
         console.warn('[Glassy] Queue trim failed:', queueErr.message)
@@ -1031,7 +1094,13 @@ async function checkStorageQuota() {
   }
 }
 
-// Register the quota check alarm on startup
-try {
-  chrome.alarms.create(STORAGE_QUOTA_ALARM, { periodInMinutes: 360 }) // 6 hours
-} catch { /* Firefox may not support alarms.create with periodInMinutes */ }
+// Register the quota check alarm once. Creating an alarm that exists restarts its
+// clock, and the worker wakes every minute for the queue, so until 2.21.7 this 6-hour
+// check was pushed back on every wake and never ran.
+;(async () => {
+  try {
+    if (!(await chrome.alarms.get(STORAGE_QUOTA_ALARM))) {
+      await chrome.alarms.create(STORAGE_QUOTA_ALARM, { periodInMinutes: 360 }) // 6 hours
+    }
+  } catch { /* Firefox may not support alarms.create with periodInMinutes */ }
+})()

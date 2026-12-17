@@ -50,6 +50,18 @@ describe('api.js — apiFetch wrapper', () => {
     expect(opts.headers['X-Account-Id']).toBe('acc-1')
   })
 
+  it('sends a save to the account it names instead of the active one (offline queue)', async () => {
+    const ok = () => ({ ok: true, status: 200, json: () => Promise.resolve({ id: 'b1' }) })
+    globalThis.fetch.mockResolvedValueOnce(ok()).mockResolvedValueOnce(ok())
+
+    await saveBookmark({ url: 'https://a.example' }, { accountId: 'acct-2' })
+    await saveBookmark({ url: 'https://b.example' }, { accountId: null })
+
+    expect(globalThis.fetch.mock.calls[0][1].headers['X-Account-Id']).toBe('acct-2')
+    expect('X-Account-Id' in globalThis.fetch.mock.calls[1][1].headers).toBe(false)
+    expect('accountId' in globalThis.fetch.mock.calls[0][1]).toBe(false)
+  })
+
   it('wraps network failures in ApiError with status 0 after retry', async () => {
     globalThis.fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     globalThis.fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))

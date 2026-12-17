@@ -10,6 +10,7 @@ vi.mock('../../lib/auth.js', () => ({
   getActiveAccountId: vi.fn(async () => null),
   getCachedUser: vi.fn(async () => null),
   renewSessionIfDue: vi.fn(async () => 'not-due'),
+  getApiContext: vi.fn(async () => ({ baseUrl: 'https://app.glassy.fyi', activeAccountId: null })),
 }))
 
 vi.mock('../../lib/api.js', () => ({
@@ -26,6 +27,7 @@ vi.mock('../../lib/offlineQueue.js', () => ({
   getQueue: vi.fn(async () => []),
   applyFlushOutcomes: vi.fn(async () => {}),
   clearQueue: vi.fn(async () => {}),
+  isDue: vi.fn((item, now = Date.now()) => !(Number(item?.nextAttemptAt) > now)),
 }))
 
 vi.mock('../../lib/cache.js', () => ({
@@ -376,7 +378,7 @@ describe('service-worker.js — offline queue flush', () => {
     const alarmHandler = handlers.onAlarm[0]
     await alarmHandler({ name: 'glassy_offline_sync' })
 
-    expect(saveDocument).toHaveBeenCalledWith({ url: 'https://example.com/page', title: 'Queued page' })
+    expect(saveDocument).toHaveBeenCalledWith({ url: 'https://example.com/page', title: 'Queued page' }, {})
   })
 
   it('applies a synced item via a single batched applyFlushOutcomes call', async () => {
@@ -414,6 +416,81 @@ describe('service-worker.js — offline queue flush', () => {
     expect([...arg.remove]).toHaveLength(0)
     expect([...arg.increment]).toHaveLength(0) // paused: nothing removed, nothing bumped
   })
+
+  it('never drops a save for failing: a retryable failure defers it and ends the pass', async () => {
+    // Regression (2.21.6): an item with attempts >= 5 was removed without a word, so a
+    // Glassy down for ~5 minutes lost every save made meanwhile.
+    const { applyFlushOutcomes } = await import('../../lib/offlineQueue.js')
+    const { planQueueFailure } = await import('../savePolicy.js')
+    getQueue.mockResolvedValueOnce([
+      { id: 'old-1', type: 'capture', payload: { sourceUrl: 'https://a.example' }, attempts: 9 },
+      { id: 'old-2', type: 'capture', payload: { sourceUrl: 'https://b.example' }, attempts: 0 },
+    ])
+    saveCapture.mockRejectedValueOnce(Object.assign(new Error('Bad gateway'), { status: 502 }))
+    planQueueFailure.mockReturnValueOnce({ kind: 'retryable', action: 'retry' })
+
+    await handlers.onAlarm[0]({ name: 'glassy_offline_sync' })
+
+    expect(saveCapture).toHaveBeenCalledTimes(1) // stops at the first failure: Glassy is down
+    const arg = applyFlushOutcomes.mock.calls[0][0]
+    expect([...arg.remove]).toHaveLength(0)
+    expect([...arg.increment]).toEqual(['old-1']) // only the save that failed waits longer
+    expect(chromeMock.notifications.create).not.toHaveBeenCalled()
+  })
+
+  it('skips saves that are waiting for their next try', async () => {
+    getQueue.mockResolvedValueOnce([
+      { id: 'later', type: 'capture', payload: { sourceUrl: 'https://a.example' }, attempts: 3, nextAttemptAt: Date.now() + 60_000 },
+    ])
+    await handlers.onAlarm[0]({ name: 'glassy_offline_sync' })
+    expect(saveCapture).not.toHaveBeenCalled()
+  })
+
+  it('sends a queued save to the account it was made in, and keeps saves for another Glassy', async () => {
+    const { applyFlushOutcomes } = await import('../../lib/offlineQueue.js')
+    getQueue.mockResolvedValueOnce([
+      { id: 'here', type: 'bookmark', payload: { url: 'https://a.example' }, attempts: 0, baseUrl: 'https://app.glassy.fyi/', accountId: 'acct-2' },
+      { id: 'elsewhere', type: 'bookmark', payload: { url: 'https://b.example' }, attempts: 0, baseUrl: 'http://localhost:3000', accountId: null },
+    ])
+    await handlers.onAlarm[0]({ name: 'glassy_offline_sync' })
+
+    expect(saveBookmark).toHaveBeenCalledTimes(1)
+    expect(saveBookmark).toHaveBeenCalledWith({ url: 'https://a.example' }, { accountId: 'acct-2' })
+    const arg = applyFlushOutcomes.mock.calls[0][0]
+    expect([...arg.remove]).toEqual(['here'])
+    expect([...arg.increment]).toHaveLength(0)
+  })
+
+  it('tells the person when Glassy refuses a queued save for good', async () => {
+    const { planQueueFailure } = await import('../savePolicy.js')
+    getQueue.mockResolvedValueOnce([
+      { id: 'refused', type: 'capture', payload: { sourceUrl: 'https://a.example', title: 'A page' }, attempts: 0 },
+    ])
+    saveCapture.mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }))
+    planQueueFailure.mockReturnValueOnce({ kind: 'entitlement', action: 'drop' })
+
+    await handlers.onAlarm[0]({ name: 'glassy_offline_sync' })
+
+    expect(chromeMock.notifications.create).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Glassy — Queued save not kept',
+      message: expect.stringContaining('A page'),
+    }))
+  })
+
+  it('queues a save with the Glassy and account it was made for', async () => {
+    const { enqueue } = await import('../../lib/offlineQueue.js')
+    const { getApiContext } = await import('../../lib/auth.js')
+    const { planBackgroundSaveFailure } = await import('../savePolicy.js')
+    getApiContext.mockResolvedValueOnce({ baseUrl: 'https://clear.glassy.fyi/', activeAccountId: 'acct-9' })
+    saveNote.mockRejectedValueOnce(Object.assign(new Error('down'), { status: 503 }))
+    planBackgroundSaveFailure.mockReturnValueOnce({ kind: 'retryable', queue: true })
+    enqueue.mockResolvedValueOnce({ id: 'q1' })
+
+    const res = await sendMessage({ type: 'SAVE_NOTE', payload: { title: 'n', content: 'x' } })
+
+    expect(res).toMatchObject({ ok: true, queued: true })
+    expect(enqueue).toHaveBeenCalledWith('note', expect.any(Object), { baseUrl: 'https://clear.glassy.fyi', accountId: 'acct-9' })
+  })
 })
 
 describe('service-worker.js — popup save offline-queue parity', () => {
@@ -431,7 +508,8 @@ describe('service-worker.js — popup save offline-queue parity', () => {
     expect(result).toMatchObject({ ok: true, queued: true })
     expect(enqueue).toHaveBeenCalledWith(
       'capture',
-      expect.objectContaining({ sourceUrl: 'https://example.com/post' })
+      expect.objectContaining({ sourceUrl: 'https://example.com/post' }),
+      { baseUrl: 'https://app.glassy.fyi', accountId: null }
     )
   })
 
@@ -461,5 +539,25 @@ describe('session renewal wiring', () => {
     renewSessionIfDue.mockClear()
     for (const fn of handlers.onAlarm) await fn({ name: 'glassy_session_renew' })
     expect(renewSessionIfDue).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('service-worker.js — one failing save does not hold up the rest', () => {
+  it('sends the next save on the next tick while the first one waits', async () => {
+    const { applyFlushOutcomes } = await import('../../lib/offlineQueue.js')
+    const { planQueueFailure } = await import('../savePolicy.js')
+    const now = Date.now()
+    // First save already failed and waits; the second is due.
+    getQueue.mockResolvedValueOnce([
+      { id: 'stuck', type: 'capture', payload: { sourceUrl: 'https://a.example' }, attempts: 7, nextAttemptAt: now + 3_600_000 },
+      { id: 'fine', type: 'capture', payload: { sourceUrl: 'https://b.example' }, attempts: 7, nextAttemptAt: now - 1 },
+    ])
+    planQueueFailure.mockReturnValue({ action: 'drop', kind: 'fatal' })
+
+    await handlers.onAlarm[0]({ name: 'glassy_offline_sync' })
+
+    expect(saveCapture).toHaveBeenCalledTimes(1)
+    expect(saveCapture.mock.calls[0][0]).toEqual({ sourceUrl: 'https://b.example' })
+    expect([...applyFlushOutcomes.mock.calls[0][0].remove]).toEqual(['fine'])
   })
 })

@@ -1,4 +1,7 @@
 export function classifySaveError(error) {
+  // The server address in Settings is refused (plain http to a public host). Sending
+  // again won't help until the person fixes it; a queued save waits for that.
+  if (error?.code === 'INSECURE_SERVER_URL') return 'config'
   const status = Number(error?.status)
 
   // 409 REQUEST_IN_PROGRESS: the server is still finishing the first attempt of this
@@ -43,6 +46,7 @@ export function planQueueFailure(error) {
     case 'duplicate':
       return { kind, action: 'drop' }
     case 'auth':
+    case 'config':
       return { kind, action: 'pause' }
     case 'entitlement':
       return { kind, action: 'drop' }

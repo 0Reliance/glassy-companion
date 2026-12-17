@@ -46,13 +46,19 @@ async function apiFetch(path, options = {}, _retryCount = 0) {
   // authPolicy is OUR option, not a fetch option — destructured out so it never lands in
   // the request. 'interactive' (default) may end the session on a 401; 'background' may
   // not, because a headless lane has no UI to re-authenticate from.
-  const { authPolicy = 'interactive', ...fetchOptions } = options
+  //
+  // accountId is ours too: undefined sends the active account (the usual case); a string
+  // or null sends that account instead. The offline queue uses it so a save made in one
+  // account still lands there after the person switches to another.
+  const { authPolicy = 'interactive', accountId: accountOverride, ...fetchOptions } = options
 
   // Sequence getToken() BEFORE getApiContext(): getToken() may call
   // clearAuth() on JWT expiry, which removes activeAccountId. Running them
   // in parallel could read a stale activeAccountId into the request headers.
   const token = await getToken()
-  const { baseUrl, activeAccountId } = await getApiContext()
+  const context = await getApiContext()
+  const baseUrl = context.baseUrl
+  const activeAccountId = accountOverride !== undefined ? accountOverride : context.activeAccountId
 
   // Enforce HTTPS, or allow HTTP for local/Tailscale self-hosted instances.
   const _isHttps = /^https:\/\//i.test(baseUrl)
@@ -60,7 +66,10 @@ async function apiFetch(path, options = {}, _retryCount = 0) {
     /^http:\/\/(10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)(:\d+)?\/?.*/i.test(baseUrl) ||
     /^http:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net(:\d+)?$/i.test(baseUrl)
   if (!_isHttps && !_isSafeHttp) {
-    throw new ApiError(0, 'Server URL must use HTTPS, or be a local/Tailscale address (http://localhost, LAN IP, or *.ts.net).')
+    throw Object.assign(
+      new ApiError(0, 'Server URL must use HTTPS, or be a local/Tailscale address (http://localhost, LAN IP, or *.ts.net).'),
+      { code: 'INSECURE_SERVER_URL' },
+    )
   }
 
   const url = `${baseUrl}${path}`
@@ -229,9 +238,10 @@ export function checkUrl(url) {
 
 /**
  * POST /api/ext/bookmarks — save a bookmark.
+ * The save functions take `opts.accountId` to send to a given account (see apiFetch).
  */
-export function saveBookmark(payload) {
-  return apiFetch(API_PATHS.bookmarks, { method: 'POST', body: stampSaveKey(payload) })
+export function saveBookmark(payload, opts = {}) {
+  return apiFetch(API_PATHS.bookmarks, { ...opts, method: 'POST', body: stampSaveKey(payload) })
 }
 
 /**
@@ -258,8 +268,8 @@ export function reminderTimes(when, now = new Date()) {
 /**
  * POST /api/ext/notes — create a Glassy note from selected text.
  */
-export function saveNote(payload) {
-  return apiFetch(API_PATHS.notes, { method: 'POST', body: stampSaveKey(payload) })
+export function saveNote(payload, opts = {}) {
+  return apiFetch(API_PATHS.notes, { ...opts, method: 'POST', body: stampSaveKey(payload) })
 }
 
 /**
@@ -325,8 +335,8 @@ export function createCollection(name) {
 /**
  * POST /api/ext/documents — save a full page as a readable document.
  */
-export function saveDocument(payload) {
-  return apiFetch(API_PATHS.documents, { method: 'POST', body: stampSaveKey(payload) })
+export function saveDocument(payload, opts = {}) {
+  return apiFetch(API_PATHS.documents, { ...opts, method: 'POST', body: stampSaveKey(payload) })
 }
 
 // ── Next-Phase API ─────────────────────────────────────────────────────────────
@@ -335,8 +345,8 @@ export function saveDocument(payload) {
  * POST /api/captures — save a canonical capture item.
  * @param {import('./types.js').CaptureItem} payload
  */
-export function saveCapture(payload) {
-  return apiFetch(API_PATHS.captures, { method: 'POST', body: stampSaveKey(payload) })
+export function saveCapture(payload, opts = {}) {
+  return apiFetch(API_PATHS.captures, { ...opts, method: 'POST', body: stampSaveKey(payload) })
 }
 
 /**

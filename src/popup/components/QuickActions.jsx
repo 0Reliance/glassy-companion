@@ -1,5 +1,4 @@
 import React, { useState } from 'react'
-import { enqueue } from '../../lib/offlineQueue.js'
 
 export default function QuickActions({ pageMeta, onSaveNote, onScreenshotCaptured }) {
   const [pageStatus, setPageStatus] = useState('idle')
@@ -11,25 +10,10 @@ export default function QuickActions({ pageMeta, onSaveNote, onScreenshotCapture
 
     // Use the unified capture pipeline (SAVE_CAPTURE) instead of the legacy
     // SAVE_PAGE → saveDocument path. The service worker handles content
-    // extraction and premium Markdown assembly for 'quick' captures.
-    if (!navigator.onLine) {
-      try {
-        await enqueue('capture', {
-          sourceUrl: pageMeta.url,
-          title: pageMeta.title || pageMeta.url,
-          captureMode: 'quick',
-          status: 'inbox',
-          contentType: pageMeta.contentType || 'bookmark',
-          capturedAt: new Date().toISOString(),
-        })
-        setPageStatus('queued')
-      } catch {
-        setPageStatus('error')
-      }
-      setTimeout(() => setPageStatus('idle'), 3000)
-      return
-    }
-
+    // extraction and premium Markdown assembly for 'quick' captures, and queues the
+    // save itself when it can't reach Glassy (offline included), recording the account
+    // and Glassy it was made for. Until 2.21.7 this button queued offline saves here,
+    // without the page's content or that record.
     try {
       const response = await chrome.runtime.sendMessage({
         type: 'SAVE_CAPTURE',
@@ -53,7 +37,7 @@ export default function QuickActions({ pageMeta, onSaveNote, onScreenshotCapture
             : undefined,
         },
       })
-      const nextStatus = response?.ok ? 'saved' : 'error'
+      const nextStatus = !response?.ok ? 'error' : response.queued ? 'queued' : 'saved'
       setPageStatus(nextStatus)
       if (nextStatus !== 'saved') setTimeout(() => setPageStatus('idle'), 3000)
     } catch {
