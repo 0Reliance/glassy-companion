@@ -22,6 +22,9 @@ No new permissions.
   for; saves for another Glassy wait until you are signed in there again.
 - **A queued save your Glassy refused was dropped silently.** You now get a notification
   naming it and saying why (for example, the account can't save on that Glassy).
+- **Save Page offline kept only the address, and said "saved" when a save was queued.**
+  The button in the popup now hands the save to the extension's background like every other
+  save, so a queued page keeps its content, and the button says "Queued offline".
 - **The storage check never ran.** Its 6-hour timer was restarted every time the extension
   woke, which is every minute.
 
