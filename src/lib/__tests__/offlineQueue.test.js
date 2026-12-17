@@ -198,4 +198,16 @@ describe('offlineQueue', () => {
     expect('baseUrl' in b).toBe(false)
     expect('accountId' in b).toBe(false)
   })
+
+  it('runs queue changes one at a time, so a save queued during a flush is not overwritten', async () => {
+    const first = await enqueue('note', { title: 'sent' })
+    // Without the chain, both calls read the same queue and the last write wins.
+    await Promise.all([
+      applyFlushOutcomes({ remove: [first.id] }),
+      enqueue('note', { title: 'queued meanwhile' }),
+      enqueue('note', { title: 'and another' }),
+    ])
+    const titles = (await getQueue()).map(i => i.payload.title)
+    expect(titles).toEqual(['queued meanwhile', 'and another'])
+  })
 })

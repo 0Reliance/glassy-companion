@@ -66,4 +66,15 @@ describe('savePolicy', () => {
       action: 'drop',
     })
   })
+
+  it('retries a network failure or timeout (status 0)', () => {
+    // An error with no status is kept and retried too: dropping a save is worse than a
+    // save that waits, and one save that keeps failing no longer holds up the others.
+    expect(classifySaveError({ status: 0 })).toBe('retryable')
+  })
+
+  it('holds queued saves, without retrying, while the server address is refused', () => {
+    expect(classifySaveError({ status: 0, code: 'INSECURE_SERVER_URL' })).toBe('config')
+    expect(planQueueFailure({ status: 0, code: 'INSECURE_SERVER_URL' })).toEqual({ kind: 'config', action: 'pause' })
+  })
 })

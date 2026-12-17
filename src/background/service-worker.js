@@ -535,12 +535,10 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     // A save that fails for a reason that can pass (Glassy down, network, busy) is never
     // dropped (until 2.21.7 it was, after five tries: about five minutes of downtime).
     // It waits longer after each failure (offlineQueue.retryDelayMs). The first such
-    // failure also ends this pass and defers every save still waiting in it: when one
-    // save can't reach Glassy the rest won't either, so a Glassy that is down gets one
-    // request a tick, not one per queued save.
+    // failure also ends this pass: when one save can't reach Glassy the rest won't
+    // either, so a Glassy that is down gets one request a tick, not one per queued save.
     const pending = queue.filter(item => isDue(item, now) && sameServer(item, currentBaseUrl))
-    for (let i = 0; i < pending.length; i++) {
-      const item = pending[i]
+    for (const item of pending) {
       const opts = 'accountId' in item ? { accountId: item.accountId } : {}
       try {
         if (item.type === 'capture') await saveCapture(item.payload, opts)
@@ -555,7 +553,9 @@ chrome.alarms.onAlarm.addListener(async alarm => {
           break // keep this item AND all following items queued
         }
         if (failurePlan.action === 'retry') {
-          for (const rest of pending.slice(i)) toIncrement.add(rest.id)
+          // Only this save waits longer. The rest are untouched and get their turn on
+          // the next ticks, so one save that keeps failing can't hold the others back.
+          toIncrement.add(item.id)
           break
         }
         toRemove.add(item.id)
@@ -597,10 +597,12 @@ function notifyDroppedSaves(dropped) {
   const what = dropped.length === 1
     ? `“${first.item.payload?.title || first.item.payload?.sourceUrl || first.item.payload?.url || 'A save'}”`
     : `${dropped.length} saves`
+  const sameReason = dropped.every(d => d.kind === first.kind)
   let why
-  switch (first.kind) {
+  switch (sameReason ? first.kind : 'mixed') {
     case 'entitlement': why = 'your account can’t save this on this Glassy.'; break
     case 'gone': why = 'that account is no longer active.'; break
+    case 'mixed': why = 'your Glassy refused them.'; break
     default: why = `your Glassy refused it${first.err?.status ? ` (error ${first.err.status})` : ''}.`
   }
   showNotification('Glassy — Queued save not kept', `${what} waited offline and wasn’t saved: ${why}`, 'error')
@@ -1075,6 +1077,10 @@ async function checkStorageQuota() {
         if (queue.length > 50) {
           await trimQueueTo(50)
           console.log('[Glassy] Trimmed offline queue from', queue.length, 'to 50 items')
+          // Never silent: these saves are gone, so say how many.
+          const n = queue.length - 50
+          showNotification('Glassy — Queued saves not kept',
+            `The browser's storage for the extension is nearly full, so the ${n} oldest saves waiting to send were removed. Open your Glassy to check what arrived.`, 'error')
         }
       } catch (queueErr) {
         console.warn('[Glassy] Queue trim failed:', queueErr.message)

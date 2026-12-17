@@ -417,7 +417,7 @@ describe('service-worker.js — offline queue flush', () => {
     expect([...arg.increment]).toHaveLength(0) // paused: nothing removed, nothing bumped
   })
 
-  it('never drops a save for failing: a retryable failure defers it and every save after it', async () => {
+  it('never drops a save for failing: a retryable failure defers it and ends the pass', async () => {
     // Regression (2.21.6): an item with attempts >= 5 was removed without a word, so a
     // Glassy down for ~5 minutes lost every save made meanwhile.
     const { applyFlushOutcomes } = await import('../../lib/offlineQueue.js')
@@ -434,7 +434,7 @@ describe('service-worker.js — offline queue flush', () => {
     expect(saveCapture).toHaveBeenCalledTimes(1) // stops at the first failure: Glassy is down
     const arg = applyFlushOutcomes.mock.calls[0][0]
     expect([...arg.remove]).toHaveLength(0)
-    expect([...arg.increment].sort()).toEqual(['old-1', 'old-2'])
+    expect([...arg.increment]).toEqual(['old-1']) // only the save that failed waits longer
     expect(chromeMock.notifications.create).not.toHaveBeenCalled()
   })
 
@@ -539,5 +539,25 @@ describe('session renewal wiring', () => {
     renewSessionIfDue.mockClear()
     for (const fn of handlers.onAlarm) await fn({ name: 'glassy_session_renew' })
     expect(renewSessionIfDue).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('service-worker.js — one failing save does not hold up the rest', () => {
+  it('sends the next save on the next tick while the first one waits', async () => {
+    const { applyFlushOutcomes } = await import('../../lib/offlineQueue.js')
+    const { planQueueFailure } = await import('../savePolicy.js')
+    const now = Date.now()
+    // First save already failed and waits; the second is due.
+    getQueue.mockResolvedValueOnce([
+      { id: 'stuck', type: 'capture', payload: { sourceUrl: 'https://a.example' }, attempts: 7, nextAttemptAt: now + 3_600_000 },
+      { id: 'fine', type: 'capture', payload: { sourceUrl: 'https://b.example' }, attempts: 7, nextAttemptAt: now - 1 },
+    ])
+    planQueueFailure.mockReturnValue({ action: 'drop', kind: 'fatal' })
+
+    await handlers.onAlarm[0]({ name: 'glassy_offline_sync' })
+
+    expect(saveCapture).toHaveBeenCalledTimes(1)
+    expect(saveCapture.mock.calls[0][0]).toEqual({ sourceUrl: 'https://b.example' })
+    expect([...applyFlushOutcomes.mock.calls[0][0].remove]).toEqual(['fine'])
   })
 })

@@ -16,12 +16,17 @@ No new permissions.
   meanwhile, without a word. A save that fails for a reason that can pass (no network,
   Glassy down or busy) now stays queued until it sends. Each failed try waits longer before
   the next (1, 2, 4 … up to 60 minutes), and while your Glassy is down the extension sends
-  one request a minute, not one per queued save. The queue keeps its 200-save limit.
+  one request a minute, not one per queued save. One save that keeps failing no longer holds
+  up the others. The queue keeps its 200-save limit.
 - **A queued save could land in the wrong place.** It went to whichever account and Glassy
   were current when it finally sent. It now goes to the account and Glassy it was saved
   for; saves for another Glassy wait until you are signed in there again.
 - **A queued save your Glassy refused was dropped silently.** You now get a notification
   naming it and saying why (for example, the account can't save on that Glassy).
+- **A save queued at the moment the queue was being sent could be lost.** Changes to the
+  queue now happen one at a time.
+- **Storage running out removed queued saves silently.** You now get a notification saying
+  how many were removed.
 - **Save Page offline kept only the address, and said "saved" when a save was queued.**
   The button in the popup now hands the save to the extension's background like every other
   save, so a queued page keeps its content, and the button says "Queued offline".

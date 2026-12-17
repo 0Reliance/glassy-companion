@@ -50,9 +50,28 @@ export function retryDelayMs(attempts) {
   return Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(n - 1, 20))
 }
 
+/**
+ * Slack when deciding a save is due. The flush alarm fires every minute and a save
+ * that failed waits 60s from the start of that flush, so without slack the next tick
+ * can land a few milliseconds early and the save waits a whole extra minute.
+ */
+const DUE_SLACK_MS = 5_000
+
 /** True when a queued save may be tried now. Items from before 2.21.7 have no nextAttemptAt. */
 export function isDue(item, now = Date.now()) {
-  return !(Number(item?.nextAttemptAt) > now)
+  return !(Number(item?.nextAttemptAt) > now + DUE_SLACK_MS)
+}
+
+// Every change to the queue reads it, awaits, and writes it back. Two of those running
+// at once (a save queued while the flush is writing its results) could overwrite each
+// other: the new save lost, or a sent save put back and sent twice. They now run one at
+// a time. All writers live in the background worker (the popup sends saves there), so
+// one chain covers them all.
+let queueChain = Promise.resolve()
+function exclusive(fn) {
+  const run = queueChain.then(fn, fn)
+  queueChain = run.catch(() => {})
+  return run
 }
 
 /** Load the queue from chrome.storage.local. */
@@ -98,7 +117,11 @@ async function saveQueue(queue) {
  * @param {object} payload
  * @param {{baseUrl?: string, accountId?: string|null}} [context]
  */
-export async function enqueue(type, payload, context = {}) {
+export function enqueue(...args) {
+  return exclusive(() => enqueueNow(...args))
+}
+
+async function enqueueNow(type, payload, context = {}) {
   const queue = await loadQueue()
   if (queue.length >= MAX_QUEUE_SIZE) {
     throw new QueueFullError()
@@ -126,13 +149,21 @@ export async function getQueue() {
 }
 
 /** Remove a specific item by id (after successful sync). */
-export async function dequeue(id) {
+export function dequeue(...args) {
+  return exclusive(() => dequeueNow(...args))
+}
+
+async function dequeueNow(id) {
   const queue = await loadQueue()
   await saveQueue(queue.filter(item => item.id !== id))
 }
 
 /** Record a failed try for an item: bump its count and set when to try it next. */
-export async function incrementAttempts(id, now = Date.now()) {
+export function incrementAttempts(...args) {
+  return exclusive(() => incrementAttemptsNow(...args))
+}
+
+async function incrementAttemptsNow(id, now = Date.now()) {
   const queue = await loadQueue()
   const updated = queue.map(item => (item.id === id ? withFailedTry(item, now) : item))
   await saveQueue(updated)
@@ -160,7 +191,11 @@ function withFailedTry(item, now) {
  *
  * @param {{ remove?: Iterable<string>, increment?: Iterable<string>, now?: number }} outcomes
  */
-export async function applyFlushOutcomes({ remove, increment, now = Date.now() } = {}) {
+export function applyFlushOutcomes(...args) {
+  return exclusive(() => applyFlushOutcomesNow(...args))
+}
+
+async function applyFlushOutcomesNow({ remove, increment, now = Date.now() } = {}) {
   const removeSet = new Set(remove || [])
   const incrementSet = new Set(increment || [])
   if (removeSet.size === 0 && incrementSet.size === 0) return
@@ -184,7 +219,11 @@ export async function applyFlushOutcomes({ remove, increment, now = Date.now() }
  * @param {number} max — maximum items to keep (most recent retained)
  * @returns {Promise<number>}
  */
-export async function trimQueueTo(max) {
+export function trimQueueTo(...args) {
+  return exclusive(() => trimQueueToNow(...args))
+}
+
+async function trimQueueToNow(max) {
   const queue = await loadQueue()
   if (queue.length <= max) return queue.length
   await saveQueue(queue.slice(-max))
@@ -192,7 +231,11 @@ export async function trimQueueTo(max) {
 }
 
 /** Clear the entire queue (e.g., on logout). */
-export async function clearQueue() {
+export function clearQueue(...args) {
+  return exclusive(() => clearQueueNow(...args))
+}
+
+async function clearQueueNow() {
   await chrome.storage.local.remove(STORAGE_KEYS.offlineQueue)
 }
 
