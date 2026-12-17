@@ -59,7 +59,7 @@ export default function McpConnectionSection() {
       if (err?.status === 403) {
         // True on both instance types. The old copy told a cloud user to ask an admin to
         // set server env vars — they are not the admin, and cloud MCP is off by design.
-        setError('Agent access isn’t on for this Glassy. On your own Glassy, turn it on in Settings → Connections & data → Agent access (MCP).')
+        setError('Connect your AI is turned off on this Glassy. On your own Glassy, turn it on in Settings → Connections & data → Connect your AI.')
       } else {
         setError(err?.message || 'The key didn’t arrive. Check that your Glassy is reachable and the address in Settings is right, then try again.')
       }
@@ -116,9 +116,9 @@ export default function McpConnectionSection() {
       if (err?.body?.error === 'AGENT_KEY_LIMIT') {
         // The plan's own sentence ("You can connect 2 agents on the free plan. Turn one off
         // to add another, or get Pro for up to 10."), never retyped here.
-        setError(err.body.message || 'You have as many keys as your plan allows. Turn one off in Glassy under Settings → Connections & data → Agent access (MCP) to add another.')
+        setError(err.body.message || 'You have as many keys as your plan allows. Turn one off in Glassy under Settings → Connections & data → Connect your AI to add another.')
       } else if (err?.status === 409 || /already exists/i.test(msg)) {
-        setError('This extension already has a key. If you lost it, revoke the old one in Glassy under Settings → Connections & data → Agent access (MCP), then make a new one here.')
+        setError('This extension already has a key. If you lost it, revoke the old one in Glassy under Settings → Connections & data → Connect your AI, then make a new one here.')
       } else if (err?.status === 403) {
         setError('This Glassy doesn’t make a key for each assistant yet. Use the key above, or update your Glassy.')
       } else {

@@ -52,7 +52,7 @@ vi.mock('../../hooks/useServerContract.js', () => ({
 const { default: McpConnectionSection } = await import('../McpConnectionSection.jsx')
 const { ApiError } = await import('../../../lib/api.js')
 
-const ENTITLEMENT_COPY = 'Agent access isn’t on for this Glassy'
+const ENTITLEMENT_COPY = 'Connect your AI is turned off on this Glassy'
 const GENERIC_COPY = 'The key didn’t arrive'
 
 describe('McpConnectionSection classifies errors by status, not by message wording', () => {
