@@ -88,6 +88,7 @@ const chromeMock = {
   alarms: {
     get: vi.fn(async () => null),
     create: vi.fn(async () => {}),
+    clear: vi.fn(async () => true),
     onAlarm: { addListener: vi.fn(fn => handlers.onAlarm.push(fn)) },
   },
   contextMenus: {
@@ -175,36 +176,9 @@ describe('service-worker.js — who may send messages', () => {
 })
 
 describe('service-worker.js — message handler', () => {
-  describe('SAVE_PAGE', () => {
-    it('calls saveDocument with payload and returns ok', async () => {
-      const result = await sendMessage({
-        type: 'SAVE_PAGE',
-        payload: { url: 'https://example.com', title: 'Test' },
-      })
-      expect(result.ok).toBe(true)
-      expect(result.data).toMatchObject({ id: 'doc-1' })
-      expect(saveDocument).toHaveBeenCalledWith({ url: 'https://example.com', title: 'Test' })
-    })
-
-    it('returns error when saveDocument throws', async () => {
-      saveDocument.mockRejectedValueOnce({ message: 'API Error', status: 500 })
-
-      const result = await sendMessage({
-        type: 'SAVE_PAGE',
-        payload: { url: 'https://example.com', title: 'Test' },
-      })
-      expect(result.ok).toBe(false)
-      expect(result.error).toBe('API Error')
-      expect(result.status).toBe(500)
-    })
-
-    it('updates badge on successful page save', async () => {
-      await sendMessage({
-        type: 'SAVE_PAGE',
-        payload: { url: 'https://example.com', title: 'Test' },
-      })
-      expect(chromeMock.action.setBadgeText).toHaveBeenCalled()
-    })
+  it('no longer answers SAVE_PAGE (nothing sends it since the capture pipeline)', async () => {
+    const res = await sendMessage({ type: 'SAVE_PAGE', payload: { url: 'https://example.com' } })
+    expect(res).toEqual({ ok: false, error: 'Unknown message type' })
   })
 
   describe('SAVE_CAPTURE', () => {
@@ -574,5 +548,27 @@ describe('service-worker.js — one failing save does not hold up the rest', () 
     expect(saveCapture).toHaveBeenCalledTimes(1)
     expect(saveCapture.mock.calls[0][0]).toEqual({ sourceUrl: 'https://b.example' })
     expect([...applyFlushOutcomes.mock.calls[0][0].remove]).toEqual(['fine'])
+  })
+})
+
+describe('service-worker.js — the queue alarm runs only while saves wait', () => {
+  it('stops the alarm when the queue is empty and starts it when a save is queued', async () => {
+    getQueue.mockResolvedValueOnce([])
+    await handlers.onAlarm[0]({ name: 'glassy_offline_sync' })
+    expect(chromeMock.alarms.clear).toHaveBeenCalledWith('glassy_offline_sync')
+
+    const { planBackgroundSaveFailure } = await import('../savePolicy.js')
+    const { enqueue } = await import('../../lib/offlineQueue.js')
+    saveNote.mockRejectedValueOnce(Object.assign(new Error('down'), { status: 503 }))
+    planBackgroundSaveFailure.mockReturnValueOnce({ kind: 'retryable', queue: true })
+    enqueue.mockResolvedValueOnce({ id: 'q1' })
+    chromeMock.alarms.get.mockResolvedValueOnce(null)
+    await sendMessage({ type: 'SAVE_NOTE', payload: { title: 'n', content: 'x' } })
+    expect(chromeMock.alarms.create).toHaveBeenCalledWith('glassy_offline_sync', { periodInMinutes: 1 })
+  })
+
+  it('signing out also clears the account\'s caches, drafts and pending clips', async () => {
+    await sendMessage({ type: 'LOGOUT' })
+    expect(chromeMock.storage.local.remove).toHaveBeenCalledWith(expect.arrayContaining(['glassy_note_draft', 'glassy_pending_screenshot']))
   })
 })

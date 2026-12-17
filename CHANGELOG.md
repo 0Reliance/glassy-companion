@@ -5,6 +5,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased] — for 2.22.0
+
+No new permissions.
+
+### Changed
+
+- **Not in private windows.** Capture no longer runs in incognito or private windows, even
+  if you allow extensions there, so nothing from a private window is read or saved.
+- **The extension sleeps when nothing is waiting.** The once-a-minute check for queued saves
+  now runs only while a save is waiting, instead of waking the extension every minute.
+- **Signing out clears what the account left behind:** its collections and tags, unsent
+  drafts, and a screenshot or clip waiting for the popup. The server address, settings and
+  your Obsidian connection stay.
+
+### Removed
+
+- Code nothing used: the tag-suggestion module, six API calls, the old save-as-document
+  message, and two queue helpers. No feature changes.
+
 ## [2.21.7] — 2026-12-17 — Saves made while your Glassy is down are kept, and security fixes
 
 No new permissions. Works with any Glassy that 2.21.6 works with.

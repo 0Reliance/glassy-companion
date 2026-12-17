@@ -1,5 +1,5 @@
 /**
- * Premium Markdown assembly — shared between service worker and offscreen doc.
+ * Premium Markdown assembly, used by every save path in the service worker.
  * Assembles a rich Markdown header with metadata for any capture item.
  */
 

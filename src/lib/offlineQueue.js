@@ -148,26 +148,7 @@ export async function getQueue() {
   return loadQueue()
 }
 
-/** Remove a specific item by id (after successful sync). */
-export function dequeue(...args) {
-  return exclusive(() => dequeueNow(...args))
-}
 
-async function dequeueNow(id) {
-  const queue = await loadQueue()
-  await saveQueue(queue.filter(item => item.id !== id))
-}
-
-/** Record a failed try for an item: bump its count and set when to try it next. */
-export function incrementAttempts(...args) {
-  return exclusive(() => incrementAttemptsNow(...args))
-}
-
-async function incrementAttemptsNow(id, now = Date.now()) {
-  const queue = await loadQueue()
-  const updated = queue.map(item => (item.id === id ? withFailedTry(item, now) : item))
-  await saveQueue(updated)
-}
 
 function withFailedTry(item, now) {
   const attempts = (Number(item.attempts) || 0) + 1

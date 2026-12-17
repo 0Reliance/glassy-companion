@@ -2,10 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   applyFlushOutcomes,
   clearQueue,
-  dequeue,
   enqueue,
   getQueue,
-  incrementAttempts,
   isDue,
   MAX_QUEUE_SIZE,
   retryDelayMs,
@@ -64,7 +62,7 @@ describe('offlineQueue', () => {
 
   it('increments attempts without changing other fields', async () => {
     const item = await enqueue('note', { content: 'hello' })
-    await incrementAttempts(item.id)
+    await applyFlushOutcomes({ increment: [item.id] })
 
     const [queuedItem] = await getQueue()
     expect(queuedItem.attempts).toBe(1)
@@ -75,7 +73,7 @@ describe('offlineQueue', () => {
     const first = await enqueue('bookmark', { url: 'https://one.test' })
     await enqueue('bookmark', { url: 'https://two.test' })
 
-    await dequeue(first.id)
+    await applyFlushOutcomes({ remove: [first.id] })
 
     const queue = await getQueue()
     expect(queue).toHaveLength(1)
