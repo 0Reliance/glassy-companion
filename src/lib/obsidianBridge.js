@@ -392,9 +392,14 @@ async function handleProxyRequestInServiceWorker(rawData, obsidianFetch, baseUrl
   const { requestId, method, path, body, headers } = request
   if (!requestId || !path) return
 
-  const fullUrl = `${settings.url.replace(/\/$/, '')}${path}`
+  // The server names a path on the person's Obsidian, never another host. A path that
+  // doesn't start with "/" (".evil.example/x" on an address without a port) or that
+  // resolves to another origin is refused, so the Obsidian key can't be sent elsewhere.
+  const fullUrl = obsidianUrlForPath(settings.url, path)
   let result
-  try {
+  if (!fullUrl) {
+    result = { requestId, status: 400, body: '', ok: false, error: 'Refused: the path is not on the Obsidian address' }
+  } else try {
     const obsidianResult = await obsidianFetch(fullUrl, {
       token: settings.token,
       method: method || 'GET',
@@ -423,6 +428,24 @@ async function handleProxyRequestInServiceWorker(rawData, obsidianFetch, baseUrl
     })
   } catch (err) {
     console.error('[Obsidian Bridge] Failed to post result:', err.message)
+  }
+}
+
+/**
+ * Join the Obsidian address and a server-sent path, or return null if the result would
+ * leave that address.
+ * @param {string} base
+ * @param {string} path
+ * @returns {string|null}
+ */
+export function obsidianUrlForPath(base, path) {
+  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) return null
+  try {
+    const origin = new URL(base).origin
+    const full = new URL(`${base.replace(/\/$/, '')}${path}`)
+    return full.origin === origin ? full.toString() : null
+  } catch {
+    return null
   }
 }
 

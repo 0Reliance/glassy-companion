@@ -102,7 +102,12 @@ export async function obsidianFetch(url, { token, method = 'GET', body = null, h
     // writes) override it below.
     requestHeaders['Content-Type'] = 'application/json'
   }
-  Object.assign(requestHeaders, headers)
+  // Caller headers can't replace the Obsidian key: the bridge passes headers the Glassy
+  // server sent, and the key is the person's, not the server's to choose.
+  for (const [name, value] of Object.entries(headers || {})) {
+    if (/^(authorization|cookie|host)$/i.test(name)) continue
+    requestHeaders[name] = value
+  }
 
   // String bodies go out raw (markdown writes); objects are JSON-encoded.
   const requestBody = body === null || body === undefined
@@ -125,7 +130,9 @@ export async function obsidianFetch(url, { token, method = 'GET', body = null, h
     clearTimeout(timer)
     // If we haven't tried HTTP fallback yet and this looks like a TLS error,
     // retry with HTTP (mirrors the server's fallback logic).
-    if (!usedFallback && parsed.protocol === 'https:' && isTlsError(err)) {
+    // Only on this computer: an HTTP retry to any other host would send the Obsidian
+    // key in the clear.
+    if (!usedFallback && parsed.protocol === 'https:' && isLoopbackHost(parsed.hostname) && isTlsError(err)) {
       const httpUrl = buildHttpFallbackUrl(url)
       if (httpUrl !== effectiveUrl) {
         const controller2 = new AbortController()
