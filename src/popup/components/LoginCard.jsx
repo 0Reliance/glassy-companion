@@ -1,8 +1,11 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { login, loginWithCode, getBaseUrl } from '../../lib/auth.js'
 import { getQueueLength } from '../hooks/useExtensionBridge.js'
 import ServerPicker from './ServerPicker.jsx'
+import ConnectCard from './ConnectCard.jsx'
 import { DEFAULT_BASE_URL } from '../../lib/constants.js'
+import { checkGlassyAt, glassyName, isThisComputer } from '../../lib/connection.js'
+import { connectWay } from '../../lib/connect.js'
 
 /** Strip the scheme for a compact host display (e.g. "clear.glassy.fyi"). */
 function displayHost(url) {
@@ -20,14 +23,29 @@ export default function LoginCard({ onLoginSuccess }) {
 
   // Chosen BEFORE signing in, so people with their own Glassy never have to sign in to the
   // default one first.
-  const [serverUrl, setServerUrl] = useState(DEFAULT_BASE_URL)
+  const [serverUrl, setServerUrl] = useState(null)
   const [editingServer, setEditingServer] = useState(false)
   const [elsewhere, setElsewhere] = useState(null)
+  // How this Glassy is connected to: 'checking', 'code' or 'window' (Allow, lib/connect.js),
+  // 'password' (an older Glassy, or the person's choice), or 'no-answer'.
+  const [way, setWay] = useState('checking')
+  const [usePassword, setUsePassword] = useState(false)
+  const checkRef = useRef(0)
 
   useEffect(() => {
-    getBaseUrl().then(setServerUrl).catch(() => {})
+    getBaseUrl().then(setServerUrl).catch(() => setServerUrl(DEFAULT_BASE_URL))
   }, [])
+
+  const check = useCallback(async (url) => {
+    const mine = ++checkRef.current
+    setWay('checking')
+    const found = await checkGlassyAt(url)
+    if (mine !== checkRef.current) return
+    setWay(found.ok ? connectWay(found.manifest) : 'no-answer')
+  }, [])
+  useEffect(() => { if (serverUrl) check(serverUrl) }, [serverUrl, check])
   useEffect(() => {
+    if (!serverUrl) return
     getQueueLength()
       .then((r) => setElsewhere(r?.elsewhere ? { count: r.elsewhere, url: r.elsewhereUrl } : null))
       .catch(() => {})
@@ -69,16 +87,39 @@ export default function LoginCard({ onLoginSuccess }) {
     return (
       <div className="animate-in" style={{ paddingTop: 4 }}>
         <ServerPicker
-          current={serverUrl}
+          current={serverUrl || DEFAULT_BASE_URL}
           onCancel={() => setEditingServer(false)}
-          onDone={(url) => { setServerUrl(url); setEditingServer(false); startOver() }}
+          onDone={(url) => { setServerUrl(url); setEditingServer(false); setUsePassword(false); startOver() }}
         />
       </div>
     )
   }
 
+  const canAllow = way === 'code' || way === 'window'
+  const showForm = way === 'password' || (canAllow && usePassword)
+
   return (
     <div className="animate-in" style={{ display: 'flex', flexDirection: 'column', gap: 18, paddingTop: 4 }}>
+      {way === 'checking' && (
+        <div role="status" style={{ textAlign: 'center', padding: '22px 0', fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>
+          Looking for {glassyName(serverUrl || DEFAULT_BASE_URL)}…
+        </div>
+      )}
+      {way === 'no-answer' && (
+        <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 12, textAlign: 'center' }}>
+          <div style={{ fontWeight: 700, fontSize: 16, color: 'rgba(255,255,255,0.92)' }}>{glassyName(serverUrl)} isn’t answering</div>
+          <div style={{ fontSize: 12, lineHeight: 1.5, color: '#fcd34d' }}>
+            {isThisComputer(serverUrl)
+              ? 'It may be closed. Open it, then check again.'
+              : 'Check your connection, and that the address below is right.'}
+          </div>
+          <button type="button" className="btn-accent" onClick={() => check(serverUrl)}>Check again</button>
+        </div>
+      )}
+      {canAllow && !usePassword && (
+        <ConnectCard way={way} serverUrl={serverUrl} onConnected={onLoginSuccess} onUsePassword={() => setUsePassword(true)} />
+      )}
+      {showForm && (<>
       {/* Heading — header already shows the brand chip, so keep this lean. */}
       <div style={{ textAlign: 'center' }}>
         <div style={{ fontWeight: 700, fontSize: 16, color: 'rgba(255,255,255,0.92)', letterSpacing: '-0.01em' }}>
@@ -174,6 +215,12 @@ export default function LoginCard({ onLoginSuccess }) {
           </div>
         )}
       </form>
+      {canAllow && !mfaToken && (
+        <button type="button" onClick={() => { setUsePassword(false); startOver() }} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: '#a5b4fc' }}>
+          Connect without a password
+        </button>
+      )}
+      </>)}
 
       {/* Server selector — available before login to avoid the sign-in/switch/
           sign-out dance when pointing at a self-hosted or Clear instance. */}
@@ -187,7 +234,7 @@ export default function LoginCard({ onLoginSuccess }) {
                 Saving to
               </div>
               <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.7)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 }}>
-                {displayHost(serverUrl)}
+                {serverUrl ? displayHost(serverUrl) : ''}
               </div>
             </div>
             <button

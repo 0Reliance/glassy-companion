@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { getSettings, saveSettings } from '../../lib/cache.js'
-import { getBaseUrl } from '../../lib/auth.js'
+import { getBaseUrl, peekToken } from '../../lib/auth.js'
+import { isBrowserToken } from '../../lib/connect.js'
 import { logout, getQueueLength } from '../hooks/useExtensionBridge.js'
 import AccountPicker from '../components/AccountPicker.jsx'
 import ObsidianBridgeSection from './ObsidianBridgeSection.jsx'
@@ -24,7 +25,12 @@ export default function SettingsView({ user, onClose, onLogout }) {
   const [queueCount, setQueueCount] = useState(0)
   const [changingServer, setChangingServer] = useState(false)
 
+  // Connected with Allow: Glassy lists this browser and can turn it off, and AI keys are made
+  // in Glassy, not here.
+  const [allowed, setAllowed] = useState(null)
+
   useEffect(() => {
+    peekToken().then((t) => setAllowed(isBrowserToken(t))).catch(() => setAllowed(false))
     getBaseUrl().then(setBaseUrlState).catch(() => {})
     getSettings().then((s) => {
       setAiTag(s.aiAutoTag ?? true)
@@ -147,7 +153,15 @@ export default function SettingsView({ user, onClose, onLogout }) {
       {/* MCP Connection — only on an instance whose MCP server actually mounted.
           Capability decides whether this section EXISTS; whether a given key exchange
           succeeds is ENABLE_MCP_BRIDGE's business, handled inside the section. */}
-      {contract.mcp.available && <McpConnectionSection />}
+      {allowed === false && contract.mcp.available && <McpConnectionSection />}
+      {allowed && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <InGlassy label="This browser’s connection" desc="See when it was last used, or turn it off." href={`${baseUrl}/#/settings?s=your-browser`} />
+          {contract.mcp.available && (
+            <InGlassy label="Connect your AI" desc="Let Claude, ChatGPT and other assistants use your Glassy." href={`${baseUrl}/#/settings?s=mcp`} />
+          )}
+        </div>
+      )}
 
       {/* Obsidian Bridge — an appliance capability: it proxies to a plugin on the
           owner's own hardware, which a multi-tenant instance can never reach. */}
@@ -215,6 +229,26 @@ export default function SettingsView({ user, onClose, onLogout }) {
         </button>
       )}
     </div>
+  )
+}
+
+/** Something that is set up in Glassy itself: opens that page there. */
+function InGlassy({ label, desc, href }) {
+  return (
+    <button
+      type="button"
+      onClick={() => chrome.tabs.create({ url: href })}
+      style={{
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, textAlign: 'left', cursor: 'pointer',
+        background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.09)', borderRadius: 10, padding: '10px 12px',
+      }}
+    >
+      <span>
+        <span style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'rgba(255,255,255,0.8)' }}>{label}</span>
+        <span style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.55)', marginTop: 2 }}>{desc}</span>
+      </span>
+      <span style={{ flexShrink: 0, fontSize: 11.5, color: '#a5b4fc' }}>Open</span>
+    </button>
   )
 }
 

@@ -7,6 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased] - 2.22.0
 
+### Added
+
+- **Connect without a password.** Choose Connect here and Allow in Glassy. On this computer, Glassy
+  shows a card with the same four letters as Capture. Anywhere else, Glassy opens in a sign-in
+  window, so Google accounts and two-step sign-in work. Glassy lists each connected browser under
+  Settings, Your browser, where you can turn it off. Needs a Glassy that offers it; with an older
+  one, Capture asks for your email and password as before.
+
+New permission: `identity`, for the sign-in window. Browsers show no warning for it, and Capture
+doesn't use it to read your browser or Google account.
+
 ### Fixed
 
 - **Accounts with two-step sign-in can sign in.** Capture now asks for the code. Before, it

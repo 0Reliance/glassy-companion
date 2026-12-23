@@ -16,7 +16,8 @@ Glassy Capture is a browser extension that saves pages, links, highlights and no
 
 | When you | It sends to your Glassy |
 |---|---|
-| Sign in | Your email and password, once, to get a sign-in token. The password is not kept. |
+| Connect | The name of your browser and system, such as "Chrome on Windows", so your Glassy can list this browser. You choose Allow in Glassy itself, so the extension never sees your password. |
+| Sign in with email and password instead | Your email and password, once, to get a sign-in token. The password is not kept. |
 | Open the popup or side panel | The extension reads the title, address and description of the page you are on to fill in the form, and sends the address to ask whether you already saved it. While the side panel stays open, it does the same for each page you switch to, so the form shows the page you are looking at. It also checks that you are signed in and asks for your collections, tags and notifications. |
 | Save a page or a link | The page's title, address, description, preview image and icon addresses, the text you selected, and, for a full capture, the readable text of the page. Your tags, collection and note go with it. If "Add tags for me" is on, your Glassy then adds a few tags: it reads the page's title, description, a short excerpt and its address with the AI it is set up with, which may be an AI service you or your Glassy chose. |
 | Save all tabs in the window | The title and address of every tab in that window. |
@@ -52,7 +53,7 @@ In the browser's extension storage, on this device:
 - a short-lived copy of your collections and tags, and a count of the tags you use, so they can be suggested;
 - your Obsidian connection settings, its status and key, if you connected a vault.
 
-Signing out removes your sign-in token, profile and active account, discards saves that were still waiting to be sent, and stops the Obsidian connection. Removing the extension removes everything it stored.
+Signing out turns off this browser's connection in your Glassy when it can be reached, removes your sign-in token, profile and active account, discards saves that were still waiting to be sent, and stops the Obsidian connection. Removing the extension removes everything it stored.
 
 ## Permissions
 
@@ -65,6 +66,7 @@ Signing out removes your sign-in token, profile and active account, discards sav
 | `storage` | Keep your sign-in, settings, drafts and waiting saves in this browser. |
 | `notifications` | Tell you that a save from a shortcut or the right-click menu worked, or did not, that you need to sign in, or that an Obsidian connection needs you to sign in again. |
 | `alarms` | Send waiting saves when you are back online, check that storage is not filling up, and keep an Obsidian connection alive if you made one. |
+| `identity` | Open Glassy's sign-in window when you connect, and receive its answer. It is not used to read your browser or Google account. |
 | `sidePanel` | Show Glassy Capture in the browser's side panel (Chrome and Edge). |
 | Access to `glassy.fyi` | Talk to Glassy's cloud app. |
 | Reading pages you open | Read the page's details when you open Glassy Capture on it, or save, highlight or capture it, and while the side panel is open, the page you switch to. |

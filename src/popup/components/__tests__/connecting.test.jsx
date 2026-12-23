@@ -7,6 +7,9 @@ import { createRoot } from 'react-dom/client'
 const checkGlassyAt = vi.fn()
 const switchServer = vi.fn(async () => ({ ok: true }))
 const getQueueLength = vi.fn(async () => ({ count: 0, elsewhere: 0 }))
+const startConnect = vi.fn()
+const getConnectState = vi.fn(async () => ({ state: { phase: 'idle' } }))
+const checkAuth = vi.fn(async () => ({ authenticated: true, user: { id: 'u1' } }))
 const login = vi.fn()
 const loginWithCode = vi.fn()
 const getBaseUrl = vi.fn(async () => 'https://app.glassy.fyi')
@@ -19,6 +22,10 @@ vi.mock('../../../lib/connection.js', async (importOriginal) => ({
 vi.mock('../../hooks/useExtensionBridge.js', () => ({
   switchServer: (...a) => switchServer(...a),
   getQueueLength: (...a) => getQueueLength(...a),
+  startConnect: (...a) => startConnect(...a),
+  getConnectState: (...a) => getConnectState(...a),
+  cancelConnect: vi.fn(async () => ({ ok: true })),
+  checkAuth: (...a) => checkAuth(...a),
 }))
 vi.mock('../../../lib/auth.js', () => ({
   login: (...a) => login(...a),
@@ -78,7 +85,53 @@ describe('ServerPicker', () => {
   })
 })
 
+const older = { ok: true, manifest: null }
+const allows = (nearby) => ({ ok: true, manifest: { capabilities: { browserConnect: { available: true, nearby } } } })
+
 describe('LoginCard', () => {
+  beforeEach(() => { checkGlassyAt.mockResolvedValue(older) })
+
+  it('offers Allow where Glassy can, and keeps email and password one step away', async () => {
+    checkGlassyAt.mockResolvedValue(allows(true))
+    startConnect.mockResolvedValueOnce({ state: { phase: 'code', code: 'KTMW' } })
+    await render(createElement(LoginCard, { onLoginSuccess: vi.fn() }))
+    expect(container.querySelector('input[type="password"]')).toBeNull()
+    await click('Use email and password instead')
+    expect(container.querySelector('input[type="password"]')).toBeTruthy()
+    await click('Connect without a password')
+    await click('Connect')
+    expect(text()).toContain('KTMW')
+    expect(text()).toContain('Choose Allow in Glassy')
+  })
+
+  it('finishes by itself when the person chose Allow', async () => {
+    checkGlassyAt.mockResolvedValue(allows(false))
+    const listeners = []
+    globalThis.chrome = { storage: { onChanged: { addListener: (f) => listeners.push(f), removeListener: vi.fn() } } }
+    const onLoginSuccess = vi.fn()
+    await render(createElement(LoginCard, { onLoginSuccess }))
+    await act(async () => listeners.forEach((f) => f({ glassy_connect: { newValue: { phase: 'connected' } } }, 'session')))
+    expect(onLoginSuccess).toHaveBeenCalledWith({ id: 'u1' })
+    delete globalThis.chrome
+  })
+
+  it('offers Connect again after the browser was turned off in Glassy', async () => {
+    checkGlassyAt.mockResolvedValue(allows(true))
+    getConnectState.mockResolvedValueOnce({ state: { phase: 'connected' } })
+    checkAuth.mockResolvedValueOnce({ authenticated: false })
+    const onLoginSuccess = vi.fn()
+    await render(createElement(LoginCard, { onLoginSuccess }))
+    expect(onLoginSuccess).not.toHaveBeenCalled()
+    expect([...container.querySelectorAll('button')].find((b) => b.textContent === 'Connect').disabled).toBe(false)
+  })
+
+  it('says when that Glassy isn’t answering instead of asking for a password', async () => {
+    checkGlassyAt.mockResolvedValue({ ok: false, reason: 'no-answer' })
+    await render(createElement(LoginCard, { onLoginSuccess: vi.fn() }))
+    expect(text()).toContain('Glassy isn’t answering')
+    expect(container.querySelector('input[type="password"]')).toBeNull()
+  })
+
   it('asks for the code, then signs in with it', async () => {
     login.mockResolvedValueOnce({ ok: false, needsCode: true, mfaToken: 'mfa1' })
     loginWithCode.mockResolvedValueOnce({ ok: true, user: { id: 'u1' } })

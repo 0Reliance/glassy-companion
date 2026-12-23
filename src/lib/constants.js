@@ -38,6 +38,10 @@ export const API_PATHS = {
   // can do. Unauthenticated by design, so it can gate the login screen too.
   capabilities: '/api/capabilities',
   health: '/api/health',
+  // Connect with Allow (lib/connect.js). Only where the manifest says browserConnect.
+  connectRequests: '/api/connect/requests',
+  connectToken: '/api/connect/browser/token',
+  connectCurrent: '/api/connect/browser/current',
   // Obsidian vault — Phase A: Vault Browser (all routed through the server bridge)
   obsidianVault: '/api/obsidian/vault',
   obsidianVaultFile: '/api/obsidian/vault-file',

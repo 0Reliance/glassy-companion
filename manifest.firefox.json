@@ -24,7 +24,8 @@
     "notifications",
     "alarms",
     "tabs",
-    "scripting"
+    "scripting",
+    "identity"
   ],
   "incognito": "not_allowed",
   "optional_permissions": [],

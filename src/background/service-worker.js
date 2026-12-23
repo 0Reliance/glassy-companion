@@ -4,7 +4,8 @@
 
 import { getToken, verifyToken, clearAuth, setActiveAccountId, getActiveAccountId, getCachedUser, renewSessionIfDue, getApiContext, setBaseUrl } from '../lib/auth.js'
 import { saveBookmark, saveNote, saveDocument, searchBookmarks, checkUrl, saveCapture, createHighlight, deleteBookmark } from '../lib/api.js'
-import { isThisComputer } from '../lib/connection.js'
+import { glassyName, isThisComputer } from '../lib/connection.js'
+import { CONNECT_ALARM, cancelConnect, currentConnection, getConnectState, resumeConnect, startConnect, turnOffConnection, whenConnected } from '../lib/connect.js'
 import { enqueue, getQueue, applyFlushOutcomes, clearQueue, trimQueueTo, isDue } from '../lib/offlineQueue.js'
 import { getSettings, invalidateAccountScopedCaches } from '../lib/cache.js'
 import { planBackgroundSaveFailure, planQueueFailure } from './savePolicy.js'
@@ -501,7 +502,18 @@ async function saveHighlightFromContext(tab) {
   }
 }
 
+// Connected with Allow. The popup has usually closed by now, so say so, and send what waited.
+whenConnected(async ({ baseUrl }) => {
+  const { user } = await verifyToken()
+  showNotification('Glassy Capture is connected', `Saves from this browser go to ${glassyName(baseUrl)}${user?.email ? `, as ${user.email}` : ''}.`, 'success')
+  await flushQueue({ skipWait: true }).catch(() => {})
+})
+
 chrome.alarms.onAlarm.addListener(async alarm => {
+  if (alarm.name === CONNECT_ALARM) {
+    await resumeConnect()
+    return
+  }
   if (alarm.name === SESSION_RENEW_ALARM) {
     await renewSessionIfDue().catch(() => {})
     return
@@ -697,7 +709,20 @@ async function handleMessage(message) {
     case 'CHECK_AUTH':
       return checkAuth()
 
-    case 'LOGOUT':
+    case 'CONNECT_START':
+      return { ok: true, state: await startConnect() }
+
+    case 'CONNECT_STATUS':
+      return { ok: true, state: await getConnectState() }
+
+    case 'CONNECT_CANCEL':
+      await cancelConnect()
+      return { ok: true }
+
+    case 'LOGOUT': {
+      const connection = await currentConnection().catch(() => null)
+      if (connection) turnOffConnection(connection.baseUrl, connection.token)
+      await cancelConnect().catch(() => {})
       await clearAuth()
       await clearQueue()
       // What the signed-in person left on this browser goes too: the account's
@@ -720,13 +745,17 @@ async function handleMessage(message) {
       // after logging back in.
       await stopObsidianBridge().catch(() => {})
       return { ok: true }
+    }
 
     case 'SWITCH_SERVER': {
       // Ends the sign-in at the old address (auth.js setBaseUrl) and drops what belonged to
       // that account. Unlike LOGOUT, waiting saves and drafts stay.
       const before = normalizeBaseUrl((await getApiContext()).baseUrl)
+      const connection = await currentConnection().catch(() => null)
+      await cancelConnect().catch(() => {})
       await setBaseUrl(message.url)
       if (before === normalizeBaseUrl(message.url)) return { ok: true, changed: false }
+      if (connection) turnOffConnection(connection.baseUrl, connection.token)
       await invalidateAccountScopedCaches().catch(() => {})
       await chrome.storage.local.remove('glassy_tag_frequencies').catch(() => {})
       await chrome.storage.session.remove('glassy_badge_count')

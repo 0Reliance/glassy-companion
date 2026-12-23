@@ -11,7 +11,8 @@
     "alarms",
     "tabs",
     "scripting",
-    "sidePanel"
+    "sidePanel",
+    "identity"
   ],
   "incognito": "not_allowed",
   "optional_permissions": [],

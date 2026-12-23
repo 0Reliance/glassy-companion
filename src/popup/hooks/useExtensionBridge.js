@@ -44,6 +44,19 @@ export function switchServer(url) {
   return sendMessage({ type: 'SWITCH_SERVER', url })
 }
 
+/** Connect with Allow (lib/connect.js). Runs in the background; the popup only shows it. */
+export function startConnect() {
+  return sendMessage({ type: 'CONNECT_START' })
+}
+
+export function getConnectState() {
+  return sendMessage({ type: 'CONNECT_STATUS' })
+}
+
+export function cancelConnect() {
+  return sendMessage({ type: 'CONNECT_CANCEL' })
+}
+
 export function getQueueLength() {
   return sendMessage({ type: 'GET_QUEUE_LENGTH' })
 }
