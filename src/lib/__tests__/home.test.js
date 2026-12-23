@@ -53,7 +53,7 @@ const moved = () => { net = { ...glassy(NEW), [FINDER]: () => json(200, { app: '
 const tokenSentTo = () => sent.filter((s) => JSON.stringify(s.init).includes(TOKEN)).map((s) => s.url)
 
 describe('reachHome', () => {
-  it('uses the address it has while Glassy proves itself there, and asks at most once a minute', async () => {
+  it('uses the address it has while Glassy proves itself there, and doesn’t ask again for ten seconds', async () => {
     net = glassy(OLD)
     expect(await home.reachHome(OLD, TOKEN)).toBe(OLD)
     expect(await home.reachHome(OLD, TOKEN)).toBe(OLD)
@@ -61,6 +61,10 @@ describe('reachHome', () => {
     await home.lostTouch()
     await home.reachHome(OLD, TOKEN)
     expect(sent).toHaveLength(2)
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(now + 11_000)
+    await home.reachHome(OLD, TOKEN)
+    expect(sent).toHaveLength(3)
   })
 
   it('follows Glassy to its new address, keeps the sign-in, and notes where the saves were', async () => {

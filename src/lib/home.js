@@ -19,8 +19,8 @@ import { checkGlassyAt, isThisComputer } from './connection.js'
 export const FINDER_PORTS = [39411, 39412, 39413]
 const FINDER_TIMEOUT_MS = 1_500
 const PROOF_TIMEOUT_MS = 5_000
-/** How long an answer counts. Any request that gets no answer ends it sooner. */
-const SURE_FOR_MS = 60_000
+/** How long an answer counts: short, so a program that takes the port of a Glassy that just quit is asked too. Any request that gets no answer ends it sooner. */
+const SURE_FOR_MS = 10_000
 /** After a miss, how long before asking again, so a queue of saves doesn't ask once each. */
 const MISSED_FOR_MS = 3_000
 const SEEN_KEY = 'glassy_home_seen'
