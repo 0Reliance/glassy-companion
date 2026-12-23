@@ -59,7 +59,6 @@ export default function SaveCard({
   onSaveNote,
   onScreenshotCaptured,
   defaults,                 // ruleDefaults from useAppState
-  pendingElement,
   pendingScreenshot,        // prior-session pending (from storage)
   onClearPending,
 }) {
@@ -117,7 +116,6 @@ export default function SaveCard({
   // Caches the uploaded absolute URL so a save retry doesn't re-upload.
   const uploadedScreenshotUrlRef = useRef(null)
   // Caches images collected by the element picker for the native gallery.
-  const pendingElementImagesRef = useRef([])
 
   // ── Rule-defaults pre-population (runs once on mount) ───────────────────────
   // Seeds contentType, collection, tags, isPublic from server capture rules
@@ -206,23 +204,12 @@ export default function SaveCard({
     updateDrafts(stored => withDraft(stored, url, { ...draft, savedAt: Date.now() }))
   }, [])
 
-  // ── Pending capture pre-load (element picker / screenshot) ──────────────────
+  // ── Pending capture pre-load (screenshot) ──────────────────────────────────
   // Mirrors SmartSavePanel's mount effect exactly. Auto-expands Smart + shows
   // the preview so the user sees what was captured without an extra tap.
   useEffect(() => {
     if (pendingAppliedRef.current) return
-    if (pendingElement) {
-      pendingAppliedRef.current = true
-      setContentMarkdown(pendingElement.markdown || '')
-      setContentType('bookmark')
-      if (!title && pendingElement.textPreview) {
-        setTitle(pendingElement.textPreview.slice(0, 100))
-      }
-      pendingElementImagesRef.current = pendingElement.images || []
-      setShowPreview(true)
-      setSmartExpanded(true)
-      onClearPending?.()
-    } else if (pendingScreenshot) {
+    if (pendingScreenshot) {
       pendingAppliedRef.current = true
       setContentType('bookmark')   // screenshots save as bookmark captures
       screenshotDataUrlRef.current = pendingScreenshot.dataUrl
@@ -236,7 +223,7 @@ export default function SaveCard({
       onClearPending?.()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingElement, pendingScreenshot, onClearPending])
+  }, [pendingScreenshot, onClearPending])
 
   // ── Screenshot upload (deferred to save time, 3-attempt backoff) ─────────────
   const uploadScreenshotWithRetry = useCallback(async (dataUrl) => {
@@ -352,9 +339,7 @@ export default function SaveCard({
       images: smartExpanded
         ? (uploadedScreenshotUrlRef.current
             ? [{ url: uploadedScreenshotUrlRef.current, name: title || 'Screenshot' }]
-            : pendingElementImagesRef.current.length
-              ? pendingElementImagesRef.current
-              : undefined)
+            : undefined)
         : undefined,
     }
 

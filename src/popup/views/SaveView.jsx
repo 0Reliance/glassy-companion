@@ -7,7 +7,7 @@ import { saveBookmark, saveNote, saveAllTabs, checkDuplicateUrl } from '../hooks
 import { isUnsavableUrl } from '../../lib/urlUtils.js'
 import { buildMergePatch } from '../../lib/saveMerge.js'
 
-export default function SaveView({ pageMeta, user, ruleDefaults, alreadySaved, saveStatus, errorMessage, lastCaptureId, pendingElement, pendingScreenshot, setSaving, setSaved, setDuplicate, setQueued, setError, resetSaveStatus, clearPending, setLastCaptureId, setAlreadySaved }) {
+export default function SaveView({ pageMeta, user, ruleDefaults, alreadySaved, saveStatus, errorMessage, lastCaptureId, pendingScreenshot, setSaving, setSaved, setDuplicate, setQueued, setError, resetSaveStatus, clearPending, setLastCaptureId, setAlreadySaved }) {
   // Live screenshot: captured in this popup session via the Screenshot button.
   // Preferred over pendingScreenshot (prior session) when both present.
   const [liveScreenshot, setLiveScreenshot] = useState(null)
@@ -182,22 +182,20 @@ export default function SaveView({ pageMeta, user, ruleDefaults, alreadySaved, s
         </div>
       )}
 
-      {/* Pending capture banner — element picker / screenshot (prior session only; live screenshots go straight to SaveCard).
+      {/* Pending capture banner — screenshot (prior session only; live screenshots go straight to SaveCard).
           SaveCard auto-expands Smart + pre-loads the pending capture on mount,
           so this banner is purely informational. The dismiss (✕) clears the
           pending state; the saved card already has its copy. */}
-      {(pendingElement || (pendingScreenshot && !liveScreenshot)) && saveStatus === 'idle' && (
+      {(pendingScreenshot && !liveScreenshot) && saveStatus === 'idle' && (
         <div style={{
           display: 'flex', alignItems: 'center', gap: 8,
           padding: '8px 10px', marginBottom: 8,
           background: 'rgba(99,102,241,0.08)', border: '1px solid rgba(99,102,241,0.2)',
           borderRadius: 8, fontSize: 11, color: '#a5b4fc',
         }}>
-          <span>{pendingElement ? '🎯' : '📸'}</span>
+          <span>📸</span>
           <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {pendingElement
-              ? `Captured element: "${pendingElement.textPreview}"`
-              : `Screenshot ready: ${pendingScreenshot.title}`}
+            {`Screenshot ready: ${pendingScreenshot.title}`}
           </span>
           <span style={{ fontSize: 10, fontWeight: 600, color: '#c4b5fd', whiteSpace: 'nowrap' }}>
             Loaded ↓
@@ -228,7 +226,6 @@ export default function SaveView({ pageMeta, user, ruleDefaults, alreadySaved, s
         onSaveNote={handleSaveNote}
         onScreenshotCaptured={handleScreenshotCaptured}
         defaults={ruleDefaults}
-        pendingElement={pendingElement}
         pendingScreenshot={effectivePendingScreenshot}
         onClearPending={() => { setLiveScreenshot(null); clearPending?.() }}
       />

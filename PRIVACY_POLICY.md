@@ -23,7 +23,7 @@ Glassy Capture is a browser extension that saves pages, links, highlights and no
 | Save a page or a link | The page's title, address, description, preview image and icon addresses, the text you selected, and, for a full capture, the readable text of the page. Your tags, collection and note go with it. If "Add tags for me" is on, your Glassy then adds a few tags: it reads the page's title, description, a short excerpt and its address with the AI it is set up with, which may be an AI service you or your Glassy chose. |
 | Save all tabs in the window | The title and address of every tab in that window. |
 | Highlight a selection | The selected text and the address of the page it is on. |
-| Capture the screen | A picture of the visible part of the tab, or of the region you draw. |
+| Capture the screen | A picture of the visible part of the tab. |
 | Write a note | The title and text of the note. |
 | Search your library | The words you search for. |
 | Tap "Remind me to read it" | The page's title and address, and the day you chose. |
@@ -62,7 +62,7 @@ Signing out turns off this browser's connection in your Glassy when it can be re
 |---|---|
 | `activeTab` | Read the tab you are on, and take a picture of its visible part, when you open Glassy Capture, press a shortcut or use the right-click menu. |
 | `tabs` | Find the active tab when you save from a shortcut or the right-click menu, read the tabs of a window for "Save all tabs", open your Glassy in a new tab, and, if you turn on the saved-page mark, see the address of the page you open. |
-| `scripting` | Start a save or a region capture on a page that was already open before the extension was installed. |
+| `scripting` | Start a save on a page that was already open before the extension was installed. |
 | `contextMenus` | Add "Save page", "Save link", "Save selection", "Highlight" and "New note" to the right-click menu. |
 | `storage` | Keep your sign-in, settings, drafts and waiting saves in this browser. |
 | `notifications` | Tell you that a save from a shortcut or the right-click menu worked, or did not, that you need to sign in, or that an Obsidian connection needs you to sign in again. |

@@ -25,7 +25,7 @@ const SettingsView = lazy(() => import('./views/SettingsView.jsx'))
 export default function Popup() {
   const {
     view, user, reachable, recheck, pageMeta, ruleDefaults, alreadySaved, saveStatus, errorMessage, lastCaptureId,
-    pendingElement, pendingScreenshot,
+    pendingScreenshot,
     navigate, handleLoginSuccess,
     setSaving, setSaved, setDuplicate, setQueued, setError, resetSaveStatus, clearPending,
     setUser, setPageMeta, setLastCaptureId, setAlreadySaved,
@@ -130,7 +130,6 @@ export default function Popup() {
                 saveStatus={saveStatus}
                 errorMessage={errorMessage}
                 lastCaptureId={lastCaptureId}
-                pendingElement={pendingElement}
                 pendingScreenshot={pendingScreenshot}
                 setSaving={setSaving}
                 setSaved={setSaved}

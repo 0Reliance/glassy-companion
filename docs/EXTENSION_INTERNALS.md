@@ -26,6 +26,8 @@
 > routes to login instead of stranding a logged-in shell. Requires glassy-dash v2.40.2+ for `mcp.mounted` and
 > v2.40.5+ for `capabilities.vault`; against older servers both fail closed.
 
+> **v2.22.0:** Connect with Allow, Glassy Desktop found by itself, and the unreachable region and element pickers removed.
+>
 > **v2.21.8 (2026-12-17):** The offline-sync alarm exists only while saves wait (`syncOfflineAlarm`). Sign-out clears account-scoped caches and drafts. `"incognito": "not_allowed"`. Dead code removed (tagIntelligence, SAVE_PAGE, delegateCapture, dequeue/incrementAttempts).
 >
 > **v2.21.7 (2026-12-17):** The offline queue keeps a save until it sends. A retryable failure backs off per item (1, 2, 4 … 60 min, `offlineQueue.retryDelayMs`) and ends that flush pass; nothing is dropped for failing. Each item records `baseUrl` and `accountId` and is sent there (`apiFetch` takes an `accountId` option); items for another server wait. Queue writes run one at a time. Permanent refusals and storage trims raise a notification. The worker answers content scripts only for screenshots and error reports, and one `isAllowedServerUrl` (urlUtils.js) checks the server address by host.
@@ -140,12 +142,10 @@ Glassy Companion has evolved into a multi-mode capture system that handles struc
 ```text
 src/
 ├── background/
-│   ├── service-worker.js       # Menus, keyboard relay, capture processing, queue flusher, region crop
+│   ├── service-worker.js       # Menus, keyboard relay, capture processing, queue flusher
 │   └── savePolicy.js           # Error classification
 ├── content/
-│   ├── extractor.js            # Structured extraction (Schema.org, main content) + error telemetry + region/element picker relays
-│   ├── elementPicker.js        # Visual element picker; harvests images[] + adds "Clipped from {site}" attribution
-│   ├── regionPicker.js         # Drag-to-select region screenshot overlay (tears down before capture, sends DPR)
+│   ├── extractor.js            # Structured extraction (Schema.org, main content) + error telemetry
 │   └── formatter.js            # HTML-to-Markdown (Premium quality)
 ├── lib/
 │   ├── api.js                  # Authenticated client for captures & items
@@ -222,10 +222,7 @@ Captures now carry a structured image manifest so visual content becomes a first
 
 - **`images[]` manifest:** `CaptureItem` (`src/lib/types.js`) carries `images[]` (`{ url, src, name, width, height }`) and optional `screenshot` metadata. `SaveCard` populates `payload.images` for screenshot and element captures (only when Smart capture is expanded). The server stores these in `images_json`, and the app renders a hero image + lightbox.
 - **Full-page / visible screenshot:** captured by the service worker via `chrome.tabs.captureVisibleTab`, deferred-uploaded by `SaveCard` at save time with a 3-attempt bounded backoff.
-- **Region screenshot (drag-to-select):** `content/regionPicker.js` paints a dark overlay with a selection rectangle. On mouse-up it computes the rect, **tears the overlay down first** (waiting two animation frames so the overlay is never in the capture), then sends `CAPTURE_REGION` with the rect and `window.devicePixelRatio`.
-  - The service worker captures the visible tab, then delegates cropping to the offscreen document via `chrome.runtime.sendMessage({ type: 'OFFSCREEN_CROP_IMAGE', dataUrl, rect, dpr })` (same `ensureOffscreen()` delegation pattern as capture processing — there is no custom port).
-  - `offscreen/offscreen.js` scales the CSS-pixel rect by `dpr` and clamps to the captured image bounds before drawing to a canvas, so crops are pixel-accurate on HiDPI / retina / zoomed displays. Falls back to the uncropped viewport image if the offscreen doc is unavailable.
-- **Element picker:** `content/elementPicker.js` collects every `<img>` URL inside the selected element into `images[]` and prepends a `> Clipped from {site}` attribution header to the Markdown.
+- **Part of a page:** select the text and choose **Save selection to Glassy**. The region and element pickers were removed in 2.22.0: nothing had started them since 2.9.0.
 
 ---
 

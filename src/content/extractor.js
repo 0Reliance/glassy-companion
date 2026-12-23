@@ -390,23 +390,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }))
       break
 
-      case 'ACTIVATE_ELEMENT_PICKER': {
-      // Activate the element picker. The popup has already closed.
-      // Results are stored in chrome.storage.local for the next popup open.
-      import('./elementPicker.js').then(mod => {
-        mod.activateElementPicker()
-      }).catch(() => {})
-      sendResponse({ ok: true })
-      break
-    }
-
-    case 'DEACTIVATE_ELEMENT_PICKER':
-      import('./elementPicker.js').then(mod => {
-        mod.deactivateElementPicker()
-        sendResponse({ ok: true })
-      }).catch(() => sendResponse({ ok: false }))
-      return true
-
     case 'CAPTURE_SCREENSHOT': {
       // Request viewport screenshot via the background service worker.
       // The content script can't call tabs.captureVisibleTab directly;
@@ -418,21 +401,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       })
       return true
     }
-
-    case 'ACTIVATE_REGION_PICKER': {
-      import('./regionPicker.js').then(mod => {
-        mod.activateRegionPicker()
-      }).catch(() => {})
-      sendResponse({ ok: true })
-      break
-    }
-
-    case 'DEACTIVATE_REGION_PICKER':
-      import('./regionPicker.js').then(mod => {
-        mod.deactivateRegionPicker()
-        sendResponse({ ok: true })
-      }).catch(() => sendResponse({ ok: false }))
-      return true
 
     default:
       return false

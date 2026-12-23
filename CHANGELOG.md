@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased] - 2.22.0
+## [2.22.0] — 2026-12-23 — Connect with Allow, and Capture finds Glassy Desktop by itself
 
 ### Added
 
@@ -39,6 +39,12 @@ doesn't use it to read your browser or Google account.
 
 - **Choose where your Glassy is by name:** Glassy, Clear, or Glassy Desktop and your own. You can
   paste an address without http://.
+
+### Removed
+
+- **Two hidden tools with no button.** Drawing a region and picking one element had no way to start
+  since 2.9.0, but the store page still named the region. To save part of a page, select it and
+  choose Save selection to Glassy.
 
 ### Security
 

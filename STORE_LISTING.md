@@ -28,7 +28,7 @@ WHAT YOU CAN DO
 
 • Save from the right-click menu: the page, a link, the text you selected, or a highlight.
 
-• Capture what you see: the visible part of the page, or a region you draw.
+• Capture what you see: a picture of the visible part of the page.
 
 • Keep the details that matter. A YouTube video, a GitHub repository and an article are each saved with their own details.
 

@@ -662,7 +662,7 @@ function notifyDroppedSaves(dropped) {
 // What a page's content script may ask for. Everything else (saving, searching the
 // library, deleting, signing out) only answers the extension's own popup and side panel,
 // so a page whose renderer is compromised can't use the content script to reach it.
-const CONTENT_SCRIPT_MESSAGES = new Set(['CAPTURE_REGION', 'CAPTURE_SCREENSHOT_INTERNAL', 'CONTENT_SCRIPT_ERROR'])
+const CONTENT_SCRIPT_MESSAGES = new Set(['CAPTURE_SCREENSHOT_INTERNAL', 'CONTENT_SCRIPT_ERROR'])
 
 function isTrustedSender(message, sender) {
   if (!sender || sender.id !== chrome.runtime.id) return false
@@ -810,20 +810,6 @@ async function handleMessage(message) {
        return chrome.tabs.sendMessage(tab.id, { type: 'CAPTURE_HIGHLIGHT' })
     }
 
-    // Relay: popup → service worker → content script → activate element picker.
-    case 'ACTIVATE_ELEMENT_PICKER': {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-      if (!tab?.id) return { ok: false, error: 'No active tab' }
-      return chrome.tabs.sendMessage(tab.id, { type: 'ACTIVATE_ELEMENT_PICKER' })
-    }
-
-    // Relay: popup → service worker → content script → deactivate picker.
-    case 'DEACTIVATE_ELEMENT_PICKER': {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-      if (!tab?.id) return { ok: false }
-      return chrome.tabs.sendMessage(tab.id, { type: 'DEACTIVATE_ELEMENT_PICKER' })
-    }
-
     // Screenshot: service worker captures the visible tab.
     case 'CAPTURE_SCREENSHOT_INTERNAL': {
       try {
@@ -834,53 +820,6 @@ async function handleMessage(message) {
       } catch (err) {
         return { error: err.message }
       }
-    }
-
-    // Region screenshot: content script sends the viewport rect → the worker captures and crops.
-    case 'CAPTURE_REGION': {
-      try {
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-        if (!tab?.id) throw new Error('No active tab')
-        const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' })
-
-        // captureVisibleTab returns an image scaled by the page's devicePixelRatio,
-        // so the CSS-pixel rect from the content script is scaled to match.
-        let croppedDataUrl = null
-        if (!croppedDataUrl && message.rect) {
-          try {
-            croppedDataUrl = await cropInWorker(dataUrl, message.rect, message.dpr || 1)
-          } catch {
-            // Could not crop — fall back to the uncropped viewport image.
-          }
-        }
-
-        const result = {
-          dataUrl: croppedDataUrl || dataUrl,
-          url: tab.url,
-          title: tab.title || 'Region Screenshot',
-          capturedAt: new Date().toISOString(),
-          mode: croppedDataUrl ? 'region' : 'viewport',
-          rect: message.rect,
-        }
-        await chrome.storage.local.set({ glassy_pending_screenshot: result })
-        return { ok: true, cropped: !!croppedDataUrl }
-      } catch (err) {
-        return { ok: false, error: err.message }
-      }
-    }
-
-    // Relay: popup → service worker → content script → activate region picker.
-    case 'ACTIVATE_REGION_PICKER': {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-      if (!tab?.id) return { ok: false, error: 'No active tab' }
-      return chrome.tabs.sendMessage(tab.id, { type: 'ACTIVATE_REGION_PICKER' })
-    }
-
-    // Relay: popup → service worker → content script → deactivate region picker.
-    case 'DEACTIVATE_REGION_PICKER': {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-      if (!tab?.id) return { ok: false }
-      return chrome.tabs.sendMessage(tab.id, { type: 'DEACTIVATE_REGION_PICKER' })
     }
 
     case 'CHECK_DUPLICATE_URL': {
@@ -1075,40 +1014,6 @@ function createNotification(title, message, type, iconMap) {
     title, message,
     priority: type === 'error' ? 2 : 0,
   })
-}
-
-/**
- * Crop a captureVisibleTab data URL to a CSS-pixel rect, inside the worker.
- * The data URL is decoded by hand:
- * the extension's connect-src does not allow fetch() of a data: URL.
- */
-async function cropInWorker(dataUrl, rect, dpr = 1) {
-  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
-  const raw = atob(base64)
-  const bytes = new Uint8Array(raw.length)
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
-  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-  const scale = dpr || 1
-  // Work from the two edges so a rect that starts off-image is trimmed, not shifted.
-  const left = Math.max(0, Math.round(rect.x * scale))
-  const top = Math.max(0, Math.round(rect.y * scale))
-  const right = Math.min(bitmap.width, Math.round((rect.x + rect.width) * scale))
-  const bottom = Math.min(bitmap.height, Math.round((rect.y + rect.height) * scale))
-  const sx = left
-  const sy = top
-  const sw = right - left
-  const sh = bottom - top
-  if (!(sw > 0 && sh > 0)) {
-    bitmap.close()
-    throw new Error('Region is outside the captured image')
-  }
-  const canvas = new OffscreenCanvas(sw, sh)
-  canvas.getContext('2d').drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh)
-  bitmap.close()
-  const out = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())
-  let bin = ''
-  for (let i = 0; i < out.length; i += 0x8000) bin += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000))
-  return 'data:image/png;base64,' + btoa(bin)
 }
 
 const savedUrlCache = new Map()

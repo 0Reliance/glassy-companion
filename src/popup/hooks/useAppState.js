@@ -39,7 +39,6 @@ export default function useAppState() {
   const [saveStatus, setSaveStatus] = useState('idle')
   const [errorMessage, setErrorMessage] = useState('')
   const [lastCaptureId, setLastCaptureId] = useState(null)
-  const [pendingElement, setPendingElement] = useState(null)
   const [pendingScreenshot, setPendingScreenshot] = useState(null)
   const initRef = useRef(false)
 
@@ -123,22 +122,16 @@ export default function useAppState() {
           } catch {}
         }
 
-        // Consume any pending capture results from the element picker or screenshot.
-        // These are stored by the content script / QuickActions during prior popup
+        // Consume any pending screenshot. It is stored by QuickActions during prior popup
         // sessions and picked up here on next open. Clean them up after reading.
         try {
           const pending = await chrome.storage.local.get([
-            'glassy_pending_element',
             'glassy_pending_screenshot',
           ])
-          if (pending.glassy_pending_element) {
-            setPendingElement(pending.glassy_pending_element)
-          }
           if (pending.glassy_pending_screenshot) {
             setPendingScreenshot(pending.glassy_pending_screenshot)
           }
           await chrome.storage.local.remove([
-            'glassy_pending_element',
             'glassy_pending_screenshot',
           ])
         } catch {}
@@ -278,7 +271,6 @@ export default function useAppState() {
   }, [])
 
   const clearPending = useCallback(() => {
-    setPendingElement(null)
     setPendingScreenshot(null)
   }, [])
 
@@ -293,7 +285,6 @@ export default function useAppState() {
     saveStatus,
     errorMessage,
     lastCaptureId,
-    pendingElement,
     pendingScreenshot,
     navigate,
     handleLoginSuccess,
