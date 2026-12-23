@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
-import { login, getBaseUrl, setBaseUrl } from '../../lib/auth.js'
-import { invalidateCollections } from '../../lib/cache.js'
+import { login, loginWithCode, getBaseUrl } from '../../lib/auth.js'
+import { getQueueLength } from '../hooks/useExtensionBridge.js'
+import ServerPicker from './ServerPicker.jsx'
 import { DEFAULT_BASE_URL } from '../../lib/constants.js'
 
 /** Strip the scheme for a compact host display (e.g. "clear.glassy.fyi"). */
@@ -11,56 +12,69 @@ function displayHost(url) {
 export default function LoginCard({ onLoginSuccess }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
+  // Set while an account with two-step sign-in is being asked for its code.
+  const [mfaToken, setMfaToken] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // Server selection — exposed BEFORE login so users who self-host (or point at
-  // a Clear/dev instance) can choose their server first, instead of having to
-  // sign in to the default, change the URL, then sign out and back in.
+  // Chosen BEFORE signing in, so people with their own Glassy never have to sign in to the
+  // default one first.
   const [serverUrl, setServerUrl] = useState(DEFAULT_BASE_URL)
   const [editingServer, setEditingServer] = useState(false)
-  const [serverDraft, setServerDraft] = useState('')
-  const [serverError, setServerError] = useState('')
+  const [elsewhere, setElsewhere] = useState(null)
 
   useEffect(() => {
-    getBaseUrl().then((url) => {
-      setServerUrl(url)
-      setServerDraft(url)
-    }).catch(() => {})
+    getBaseUrl().then(setServerUrl).catch(() => {})
   }, [])
+  useEffect(() => {
+    getQueueLength()
+      .then((r) => setElsewhere(r?.elsewhere ? { count: r.elsewhere, url: r.elsewhereUrl } : null))
+      .catch(() => {})
+  }, [serverUrl])
 
-  async function handleServerSave() {
-    const next = serverDraft.trim().replace(/\/$/, '')
-    if (!next) { setEditingServer(false); return }
-    try {
-      await setBaseUrl(next)
-      // Collections are server-scoped — drop any cache from a previous server.
-      await invalidateCollections().catch(() => {})
-      setServerUrl(next)
-      setServerError('')
-      setEditingServer(false)
-    } catch (err) {
-      setServerError(err.message || 'That doesn’t look like a Glassy address. It should start with https://.')
-    }
+  function startOver() {
+    setMfaToken(null)
+    setCode('')
+    setError('')
   }
 
   async function handleSubmit(e) {
     e.preventDefault()
-    if (!email || !password) return
+    if (mfaToken ? !code.trim() : (!email || !password)) return
     setLoading(true)
     setError('')
     try {
-      const result = await login(email.trim().toLowerCase(), password)
+      const result = mfaToken
+        ? await loginWithCode(mfaToken, code)
+        : await login(email.trim().toLowerCase(), password)
+      if (result.needsCode) {
+        setMfaToken(result.mfaToken)
+        setPassword('')
+        return
+      }
       if (!result.ok) {
-        setError(result.error || 'Login failed. Check your credentials.')
+        setError(result.error)
         return
       }
       onLoginSuccess(result.user)
-    } catch (err) {
-      setError(err.message || 'Login failed. Check your credentials.')
+    } catch {
+      setError('Capture couldn’t finish signing in. Close it, open it again and sign in once more.')
     } finally {
       setLoading(false)
     }
+  }
+
+  if (editingServer) {
+    return (
+      <div className="animate-in" style={{ paddingTop: 4 }}>
+        <ServerPicker
+          current={serverUrl}
+          onCancel={() => setEditingServer(false)}
+          onDone={(url) => { setServerUrl(url); setEditingServer(false); startOver() }}
+        />
+      </div>
+    )
   }
 
   return (
@@ -68,15 +82,36 @@ export default function LoginCard({ onLoginSuccess }) {
       {/* Heading — header already shows the brand chip, so keep this lean. */}
       <div style={{ textAlign: 'center' }}>
         <div style={{ fontWeight: 700, fontSize: 16, color: 'rgba(255,255,255,0.92)', letterSpacing: '-0.01em' }}>
-          Sign in to Glassy
+          {mfaToken ? 'Enter your code' : 'Sign in to Glassy'}
         </div>
         <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.45)', marginTop: 4 }}>
-          Save bookmarks, notes, and pages from anywhere.
+          {mfaToken
+            ? 'Use the six-digit code from your authenticator app, or a recovery code.'
+            : 'Save bookmarks, notes, and pages from anywhere.'}
         </div>
       </div>
 
       {/* Form */}
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {mfaToken ? (
+          <div>
+            <label htmlFor="companion-code" style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.6)', marginBottom: 5 }}>
+              Code
+            </label>
+            <input
+              id="companion-code"
+              name="code"
+              className="glass-input"
+              type="text"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              autoComplete="one-time-code"
+              autoFocus
+              disabled={loading}
+              style={{ width: '100%', boxSizing: 'border-box', letterSpacing: '0.12em' }}
+            />
+          </div>
+        ) : (<>
         <div>
           <label htmlFor="companion-email" style={{ display: 'block', fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.45)', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
             Email
@@ -112,9 +147,10 @@ export default function LoginCard({ onLoginSuccess }) {
             style={{ width: '100%', boxSizing: 'border-box' }}
           />
         </div>
+        </>)}
 
         {error && (
-          <div style={{
+          <div role="alert" style={{
             background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.25)',
             borderRadius: 8, padding: '8px 12px',
             fontSize: 12, color: '#fca5a5',
@@ -123,17 +159,20 @@ export default function LoginCard({ onLoginSuccess }) {
           </div>
         )}
 
-        <button type="submit" className="btn-accent" disabled={loading || !email || !password} style={{ marginTop: 4 }}>
+        <button type="submit" className="btn-accent" disabled={loading || (mfaToken ? !code.trim() : !email || !password)} style={{ marginTop: 4 }}>
           {loading ? <span className="spinner" /> : null}
           {loading ? 'Signing in…' : 'Sign in'}
         </button>
 
-        <div style={{
-          textAlign: 'center', fontSize: 11, color: 'rgba(255,255,255,0.35)',
-          marginTop: 2,
-        }}>
-          You'll stay signed in on this device.
-        </div>
+        {mfaToken ? (
+          <button type="button" onClick={startOver} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: '#a5b4fc' }}>
+            Use a different account
+          </button>
+        ) : (
+          <div style={{ textAlign: 'center', fontSize: 11, color: 'rgba(255,255,255,0.5)', marginTop: 2 }}>
+            You’ll stay signed in on this device.
+          </div>
+        )}
       </form>
 
       {/* Server selector — available before login to avoid the sign-in/switch/
@@ -142,11 +181,10 @@ export default function LoginCard({ onLoginSuccess }) {
         background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
         borderRadius: 10, padding: '10px 12px',
       }}>
-        {!editingServer ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 10, fontWeight: 600, color: 'rgba(255,255,255,0.35)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Server
+                Saving to
               </div>
               <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.7)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 2 }}>
                 {displayHost(serverUrl)}
@@ -154,7 +192,7 @@ export default function LoginCard({ onLoginSuccess }) {
             </div>
             <button
               type="button"
-              onClick={() => { setServerDraft(serverUrl); setServerError(''); setEditingServer(true) }}
+              onClick={() => setEditingServer(true)}
               style={{
                 flexShrink: 0, padding: '5px 10px', borderRadius: 7, cursor: 'pointer', fontSize: 11,
                 background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.10)',
@@ -164,54 +202,13 @@ export default function LoginCard({ onLoginSuccess }) {
               Change
             </button>
           </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <label htmlFor="companion-server" style={{ fontSize: 10, fontWeight: 600, color: 'rgba(255,255,255,0.35)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Glassy server URL
-            </label>
-            <input
-              id="companion-server"
-              className="glass-input"
-              type="url"
-              value={serverDraft}
-              onChange={(e) => setServerDraft(e.target.value)}
-              placeholder="https://glassy.fyi"
-              autoComplete="off"
-              style={{ fontSize: 12 }}
-            />
-            {serverError && (
-              <div style={{ fontSize: 11, color: '#fca5a5' }}>{serverError}</div>
-            )}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => { setEditingServer(false); setServerError('') }}
-                style={{
-                  flex: 1, padding: '7px', borderRadius: 7, cursor: 'pointer', fontSize: 11,
-                  background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.10)',
-                  color: 'rgba(255,255,255,0.6)', fontWeight: 500,
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleServerSave}
-                style={{
-                  flex: 1, padding: '7px', borderRadius: 7, cursor: 'pointer', fontSize: 11,
-                  background: 'rgba(99,102,241,0.18)', border: '1px solid rgba(99,102,241,0.3)',
-                  color: '#c4b5fd', fontWeight: 600,
-                }}
-              >
-                Use this server
-              </button>
-            </div>
-            <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)' }}>
-              Self-hosting? Point this at your own Glassy instance.
-            </div>
-          </div>
-        )}
       </div>
+
+      {elsewhere && (
+        <div style={{ fontSize: 11.5, lineHeight: 1.5, color: 'rgba(255,255,255,0.65)' }}>
+          {elsewhere.count === 1 ? '1 save is' : `${elsewhere.count} saves are`} waiting for {displayHost(elsewhere.url)}. {elsewhere.count === 1 ? 'It sends' : 'They send'} when you sign in there again.
+        </div>
+      )}
 
       {/* Footer link */}
       <div style={{ textAlign: 'center', fontSize: 12, color: 'rgba(255,255,255,0.35)', paddingBottom: 4 }}>

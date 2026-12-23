@@ -2,8 +2,9 @@
  * Glassy Capture — Service Worker (Manifest V3)
  */
 
-import { getToken, verifyToken, clearAuth, setActiveAccountId, getActiveAccountId, getCachedUser, renewSessionIfDue, getApiContext } from '../lib/auth.js'
+import { getToken, verifyToken, clearAuth, setActiveAccountId, getActiveAccountId, getCachedUser, renewSessionIfDue, getApiContext, setBaseUrl } from '../lib/auth.js'
 import { saveBookmark, saveNote, saveDocument, searchBookmarks, checkUrl, saveCapture, createHighlight, deleteBookmark } from '../lib/api.js'
+import { isThisComputer } from '../lib/connection.js'
 import { enqueue, getQueue, applyFlushOutcomes, clearQueue, trimQueueTo, isDue } from '../lib/offlineQueue.js'
 import { getSettings, invalidateAccountScopedCaches } from '../lib/cache.js'
 import { planBackgroundSaveFailure, planQueueFailure } from './savePolicy.js'
@@ -517,6 +518,14 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     return
   }
   if (alarm.name !== ALARM_OFFLINE_SYNC) return
+  await flushQueue()
+})
+
+/**
+ * Send waiting saves. `skipWait` skips each save's wait: used when Glassy has just answered,
+ * so "they'll send when it answers" is true at once instead of up to an hour later.
+ */
+async function flushQueue({ skipWait = false } = {}) {
   if (!navigator.onLine || _queueFlushing) return
   _queueFlushing = true
 
@@ -545,7 +554,10 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     // It waits longer after each failure (offlineQueue.retryDelayMs). The first such
     // failure also ends this pass: when one save can't reach Glassy the rest won't
     // either, so a Glassy that is down gets one request a tick, not one per queued save.
-    const pending = queue.filter(item => isDue(item, now) && sameServer(item, currentBaseUrl))
+    // A Glassy on this computer is tried every tick: asking costs nothing, and the person
+    // expects saves to land soon after they open it.
+    const anyTime = skipWait || isThisComputer(currentBaseUrl)
+    const pending = queue.filter(item => (anyTime || isDue(item, now)) && sameServer(item, currentBaseUrl))
     for (const item of pending) {
       const opts = 'accountId' in item ? { accountId: item.accountId } : {}
       try {
@@ -588,7 +600,7 @@ chrome.alarms.onAlarm.addListener(async alarm => {
   } finally {
     _queueFlushing = false
   }
-})
+}
 
 /**
  * A queued save goes only to the Glassy it was made for. Saves queued for another
@@ -709,6 +721,21 @@ async function handleMessage(message) {
       await stopObsidianBridge().catch(() => {})
       return { ok: true }
 
+    case 'SWITCH_SERVER': {
+      // Ends the sign-in at the old address (auth.js setBaseUrl) and drops what belonged to
+      // that account. Unlike LOGOUT, waiting saves and drafts stay.
+      const before = normalizeBaseUrl((await getApiContext()).baseUrl)
+      await setBaseUrl(message.url)
+      if (before === normalizeBaseUrl(message.url)) return { ok: true, changed: false }
+      await invalidateAccountScopedCaches().catch(() => {})
+      await chrome.storage.local.remove('glassy_tag_frequencies').catch(() => {})
+      await chrome.storage.session.remove('glassy_badge_count')
+      await chrome.action.setBadgeText({ text: '' })
+      savedUrlCache.clear()
+      await stopObsidianBridge().catch(() => {})
+      return { ok: true, changed: true }
+    }
+
     case 'SET_ACTIVE_ACCOUNT': {
       const accountId = message.accountId || null
       await setActiveAccountId(accountId)
@@ -721,7 +748,14 @@ async function handleMessage(message) {
 
     case 'GET_QUEUE_LENGTH': {
       const q = await getQueue()
-      return { ok: true, count: q.length }
+      const here = normalizeBaseUrl((await getApiContext()).baseUrl)
+      const elsewhere = q.filter(item => !sameServer(item, here))
+      return {
+        ok: true,
+        count: q.length,
+        elsewhere: elsewhere.length,
+        elsewhereUrl: elsewhere[0]?.baseUrl || null,
+      }
     }
 
     case 'CAPTURE_HIGHLIGHT': {
@@ -941,7 +975,11 @@ async function getActiveTabMeta() {
 
 async function checkAuth() {
   const result = await verifyToken()
-  return { authenticated: result.ok, user: result.user || null }
+  // Glassy not answering is not the same as being signed out: the person stays signed in and
+  // their saves wait (`reachable: false`).
+  const reachable = result.reason !== 'no-answer'
+  if (result.ok) flushQueue({ skipWait: true }).catch(() => {})
+  return { authenticated: result.ok || !reachable, reachable, user: result.user || null }
 }
 
 /**

@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useEffect, Suspense, lazy } from 'react'
 import AppShell from './components/AppShell.jsx'
 import LoginCard from './components/LoginCard.jsx'
+import ConnectionNotice from './components/ConnectionNotice.jsx'
 import Skeleton from './components/Skeleton.jsx'
 import useAppState from './hooks/useAppState.js'
 import useServerContract from './hooks/useServerContract.js'
@@ -23,7 +24,7 @@ const SettingsView = lazy(() => import('./views/SettingsView.jsx'))
 
 export default function Popup() {
   const {
-    view, user, pageMeta, ruleDefaults, alreadySaved, saveStatus, errorMessage, lastCaptureId,
+    view, user, reachable, recheck, pageMeta, ruleDefaults, alreadySaved, saveStatus, errorMessage, lastCaptureId,
     pendingElement, pendingScreenshot,
     navigate, handleLoginSuccess,
     setSaving, setSaved, setDuplicate, setQueued, setError, resetSaveStatus, clearPending,
@@ -100,6 +101,7 @@ export default function Popup() {
       {!showSettings && (
         <main style={{ padding: '12px 14px 14px' }}>
           {view === 'loading' && <LoadingView />}
+          {isAuthed && !reachable && <ConnectionNotice onCheckAgain={recheck} refreshOn={saveStatus} />}
 
           {view === 'login' && (
             <LoginCard onLoginSuccess={handleLoginSuccess} />

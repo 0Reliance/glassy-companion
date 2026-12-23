@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getServerContract, FAIL_CLOSED } from '../../lib/serverContract.js'
+import { STORAGE_KEYS } from '../../lib/constants.js'
 
 /**
  * The client-side capability gate. The split rule applies to clients: a self-host
@@ -20,14 +21,29 @@ export default function useServerContract() {
 
   useEffect(() => {
     let alive = true
-    getServerContract().then(c => {
-      // The popup closes mid-fetch constantly; setting state on an unmounted tree warns
-      // in dev and can resurrect a surface the user already navigated away from.
-      if (!alive) return
-      setContract(c)
-      setResolved(true)
-    })
-    return () => { alive = false }
+    let seq = 0
+    const read = (opts) => {
+      const mine = ++seq
+      getServerContract(opts).then(c => {
+        // The popup closes mid-fetch constantly; setting state on an unmounted tree warns
+        // in dev and can resurrect a surface the user already navigated away from.
+        if (!alive || mine !== seq) return
+        setContract(c)
+        setResolved(true)
+      })
+    }
+    read()
+    // The person can choose another Glassy while the popup is open: what the first one can
+    // do says nothing about the second.
+    const onChanged = (changes, area) => {
+      if (area !== 'local' || !changes?.[STORAGE_KEYS.baseUrl]) return
+      setContract(FAIL_CLOSED)
+      setResolved(false)
+      read({ forceRefresh: true })
+    }
+    const events = globalThis.chrome?.storage?.onChanged
+    events?.addListener?.(onChanged)
+    return () => { alive = false; events?.removeListener?.(onChanged) }
   }, [])
 
   return { contract, resolved }

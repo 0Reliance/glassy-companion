@@ -39,6 +39,11 @@ export function logout() {
   return sendMessage({ type: 'LOGOUT' })
 }
 
+/** Save to another Glassy from now on. Ends the sign-in here; waiting saves stay queued. */
+export function switchServer(url) {
+  return sendMessage({ type: 'SWITCH_SERVER', url })
+}
+
 export function getQueueLength() {
   return sendMessage({ type: 'GET_QUEUE_LENGTH' })
 }

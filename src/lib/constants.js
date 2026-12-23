@@ -5,6 +5,8 @@ export const DEFAULT_BASE_URL = 'https://app.glassy.fyi'
 
 export const API_PATHS = {
   login: '/api/auth/login',
+  // Second step for accounts with two-step sign-in: { mfaToken, code } → { token, user }.
+  loginCode: '/api/auth/2fa-complete',
   // Swap a still-valid sign-in for a fresh one (glassy ≥ 2.65.29). Older servers answer 404.
   renewSession: '/api/auth/renew',
   me: '/api/ext/me',
@@ -35,6 +37,7 @@ export const API_PATHS = {
   // Public capability manifest — the single source of truth for what this instance
   // can do. Unauthenticated by design, so it can gate the login screen too.
   capabilities: '/api/capabilities',
+  health: '/api/health',
   // Obsidian vault — Phase A: Vault Browser (all routed through the server bridge)
   obsidianVault: '/api/obsidian/vault',
   obsidianVaultFile: '/api/obsidian/vault-file',
@@ -57,6 +60,7 @@ export const STORAGE_KEYS = {
   baseUrl: 'glassy_base_url',
   settings: 'glassy_settings',
   offlineQueue: 'glassy_offline_queue',
+  serverContract: 'glassy_server_contract',
 }
 
 export const DEFAULT_SETTINGS = {

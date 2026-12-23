@@ -18,8 +18,9 @@
  */
 import { getBaseUrl } from './auth.js'
 import { fetchManifest } from './api.js'
+import { STORAGE_KEYS } from './constants.js'
 
-const CACHE_KEY = 'glassy_server_contract'
+const CACHE_KEY = STORAGE_KEYS.serverContract
 // Mirrors the server's own `Cache-Control: public, max-age=30, must-revalidate`.
 const TTL_MS = 30_000
 

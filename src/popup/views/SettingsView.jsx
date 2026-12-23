@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react'
-import { getSettings, saveSettings, invalidateCollections } from '../../lib/cache.js'
-import { getBaseUrl, setBaseUrl } from '../../lib/auth.js'
+import { getSettings, saveSettings } from '../../lib/cache.js'
+import { getBaseUrl } from '../../lib/auth.js'
 import { logout, getQueueLength } from '../hooks/useExtensionBridge.js'
 import AccountPicker from '../components/AccountPicker.jsx'
 import ObsidianBridgeSection from './ObsidianBridgeSection.jsx'
 import McpConnectionSection from './McpConnectionSection.jsx'
 import useServerContract from '../hooks/useServerContract.js'
-import { reconnectBridge } from '../../lib/obsidianBridge.js'
+import ServerPicker from '../components/ServerPicker.jsx'
 
 export default function SettingsView({ user, onClose, onLogout }) {
   // Instance capability decides which of these sections EXIST. Bridge liveness — is the
@@ -19,18 +19,10 @@ export default function SettingsView({ user, onClose, onLogout }) {
   const [savedMark, setSavedMark] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
-  // Inline validation/error message for the server URL field (e.g. the
-  // setBaseUrl() HTTPS/local-only policy rejection). Previously an invalid
-  // URL rejected the promise inside handleSave with no catch — the button
-  // hung in "Saving…" forever and the user saw no feedback.
-  const [urlError, setUrlError] = useState(null)
+  const [saveError, setSaveError] = useState(null)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const [queueCount, setQueueCount] = useState(0)
-  // Server URL change flow — when the user changes the Glassy server URL,
-  // the existing JWT becomes invalid against the new server. We offer to
-  // log out so the user can re-authenticate against the new server instead
-  // of getting confused "401 Unauthorized" errors on the next API call.
-  const [serverUrlChanged, setServerUrlChanged] = useState(false)
+  const [changingServer, setChangingServer] = useState(false)
 
   useEffect(() => {
     getBaseUrl().then(setBaseUrlState).catch(() => {})
@@ -43,38 +35,13 @@ export default function SettingsView({ user, onClose, onLogout }) {
 
   async function handleSave() {
     setSaving(true)
-    setUrlError(null)
+    setSaveError(null)
     try {
-      const prev = await getBaseUrl()
-      const cleanUrl = baseUrl.trim().replace(/\/$/, '')
-      const urlChanged = Boolean(cleanUrl) && cleanUrl !== prev
-      if (urlChanged) {
-        // Server URL changed — the JWT from the old server is invalid against
-        // the new one. Save the new URL, invalidate caches, and prompt the
-        // user to log out and re-authenticate against the new server.
-        try {
-          await setBaseUrl(cleanUrl)
-        } catch (err) {
-          // URL policy rejection (plain http on a non-local host, etc.).
-          // Surface it inline instead of leaving the button stuck saving.
-          setUrlError(err?.message || 'That doesn’t look like a Glassy address. It should start with https://.')
-          return
-        }
-        await invalidateCollections()
-        // Reconnect the Obsidian bridge SSE to the new server URL
-        await reconnectBridge().catch(() => {})
-      }
-      // Persist toggles even when the URL changed (they were previously
-      // silently dropped by the early return).
       await saveSettings({ aiAutoTag: aiTag, showNotifications: notifications, savedPageMark: savedMark })
-      if (urlChanged) {
-        setServerUrlChanged(true)
-        return
-      }
       setSaved(true)
       setTimeout(() => setSaved(false), 1500)
     } catch {
-      setUrlError('Your settings weren’t saved, so the old ones still apply. Try again in a moment.')
+      setSaveError('Your settings weren’t saved, so the old ones still apply. Try again in a moment.')
     } finally {
       setSaving(false)
     }
@@ -139,29 +106,36 @@ export default function SettingsView({ user, onClose, onLogout }) {
         </div>
       )}
 
-      {/* Server URL */}
-      <div>
-        <label style={labelStyle}>Glassy server URL</label>
-        <input
-          className="glass-input"
-          value={baseUrl}
-          onChange={(e) => setBaseUrlState(e.target.value)}
-          placeholder="https://glassy.fyi"
-          style={{ fontSize: 12 }}
-        />
-        <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.3)', marginTop: 4 }}>
-          Change if you self-host Glassy
-        </div>
-        {urlError && (
-          <div style={{
-            fontSize: 11, color: '#fca5a5', marginTop: 6, lineHeight: 1.5,
-            background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)',
-            borderRadius: 8, padding: '8px 10px',
-          }}>
-            {urlError}
+      {/* Which Glassy this browser saves to */}
+      {changingServer ? (
+        <div>
+          <div style={{ fontSize: 11.5, lineHeight: 1.5, color: 'rgba(255,255,255,0.65)', marginBottom: 10 }}>
+            You’ll sign in there next. Saves still waiting for this Glassy stay here and send when you come back to it.
           </div>
-        )}
-      </div>
+          <ServerPicker
+            current={baseUrl}
+            onCancel={() => setChangingServer(false)}
+            onDone={(url) => { if (url === baseUrl) setChangingServer(false); else onLogout() }}
+          />
+        </div>
+      ) : (
+        <div>
+          <div style={labelStyle}>Saving to</div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.8)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{baseUrl}</span>
+            <button
+              type="button"
+              onClick={() => setChangingServer(true)}
+              style={{
+                flexShrink: 0, padding: '5px 10px', borderRadius: 7, cursor: 'pointer', fontSize: 11, fontWeight: 500,
+                background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.75)',
+              }}
+            >
+              Change
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Toggles */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -185,42 +159,8 @@ export default function SettingsView({ user, onClose, onLogout }) {
         {saved ? '✓ Saved' : saving ? 'Saving…' : 'Save settings'}
       </button>
 
-      {/* Server URL changed — prompt re-authentication */}
-      {serverUrlChanged && (
-        <div style={{
-          background: 'rgba(99,102,241,0.08)', border: '1px solid rgba(99,102,241,0.3)',
-          borderRadius: 10, padding: '12px', display: 'flex', flexDirection: 'column', gap: 8,
-        }}>
-          <div style={{ fontSize: 12, color: '#a5b4fc', fontWeight: 600 }}>
-            Server changed — re-authentication required
-          </div>
-          <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.5)', lineHeight: 1.5 }}>
-            Your current login is for a different Glassy server. Sign out and
-            sign back in to the new server to continue saving.
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              onClick={() => setServerUrlChanged(false)}
-              style={{
-                flex: 1, padding: '8px', borderRadius: 8, cursor: 'pointer', fontSize: 12,
-                background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.10)',
-                color: 'rgba(255,255,255,0.65)', fontWeight: 500,
-              }}
-            >
-              Not now
-            </button>
-            <button
-              onClick={handleLogoutClick}
-              style={{
-                flex: 1, padding: '8px', borderRadius: 8, cursor: 'pointer', fontSize: 12,
-                background: 'rgba(99,102,241,0.15)', border: '1px solid rgba(99,102,241,0.4)',
-                color: '#a5b4fc', fontWeight: 600,
-              }}
-            >
-              Sign out & re-login
-            </button>
-          </div>
-        </div>
+      {saveError && (
+        <div role="alert" style={{ fontSize: 12, color: '#fcd34d', lineHeight: 1.5 }}>{saveError}</div>
       )}
 
       <div className="divider" />

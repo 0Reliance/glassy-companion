@@ -63,6 +63,7 @@ const {
   getBaseUrl,
   setBaseUrl,
   login,
+  loginWithCode,
   verifyToken,
 } = authModule
 
@@ -250,11 +251,58 @@ describe('auth.js', () => {
 
       const result = await login('a@b.com', 'pass')
 
-      expect(result).toEqual({ ok: false, error: 'Network error. Check your connection.' })
+      expect(result).toEqual({ ok: false, error: 'Glassy at glassy.test isn’t answering. Check your connection and the address below.' })
+    })
+  })
+
+  describe('two-step sign-in', () => {
+    it('asks for the code and stores nothing yet', async () => {
+      localStorage_._store['glassy_base_url'] = 'https://glassy.test'
+      globalThis.fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ requires2FA: true, mfaToken: 'mfa1' }) })
+      expect(await login('a@b.com', 'pw')).toEqual({ ok: false, needsCode: true, mfaToken: 'mfa1' })
+      expect(localStorage_.set).not.toHaveBeenCalled()
+    })
+    it('finishes with the code', async () => {
+      localStorage_._store['glassy_base_url'] = 'https://glassy.test'
+      const user = { id: 'u1' }
+      globalThis.fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ token: 't', user }) })
+      expect((await loginWithCode('mfa1', ' 123456 ')).ok).toBe(true)
+      const [url, init] = globalThis.fetch.mock.calls[0]
+      expect(url).toBe('https://glassy.test/api/auth/2fa-complete')
+      expect(JSON.parse(init.body)).toEqual({ mfaToken: 'mfa1', code: '123456' })
+      expect(localStorage_._store.glassy_token).toBe('t')
+    })
+    it('never stores a sign-in without a token', async () => {
+      globalThis.fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ hello: 1 }) })
+      expect((await login('a@b.com', 'pw')).ok).toBe(false)
+      expect(localStorage_.set).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('changing Glassy', () => {
+    it('ends the sign-in before the address changes, and keeps waiting saves', async () => {
+      Object.assign(localStorage_._store, { glassy_base_url: 'https://one.test', glassy_token: 'secret', glassy_offline_queue: [{ id: 'q' }] })
+      let tokenWhenAddressChanged = 'unset'
+      const set = localStorage_.set.getMockImplementation()
+      localStorage_.set.mockImplementation(async (o) => { if (o.glassy_base_url) tokenWhenAddressChanged = localStorage_._store.glassy_token; return set(o) })
+      await setBaseUrl('https://two.test')
+      expect(tokenWhenAddressChanged).toBeUndefined()
+      expect(localStorage_._store.glassy_offline_queue).toHaveLength(1)
+    })
+    it('keeps the sign-in when the address is the same', async () => {
+      Object.assign(localStorage_._store, { glassy_base_url: 'https://one.test', glassy_token: 'secret' })
+      await setBaseUrl('https://one.test/')
+      expect(localStorage_._store.glassy_token).toBe('secret')
     })
   })
 
   describe('verifyToken', () => {
+    it('says Glassy did not answer, and returns the person it knows', async () => {
+      Object.assign(localStorage_._store, { glassy_token: makeJwt({ exp: FUTURE_EXP }), glassy_user: { id: 'u1' }, glassy_base_url: 'https://glassy.test' })
+      globalThis.fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      expect(await verifyToken()).toEqual({ ok: false, reason: 'no-answer', user: { id: 'u1' } })
+    })
+
     it('returns ok:true and caches user on 200', async () => {
       const jwt = makeJwt({ sub: 'u1', exp: FUTURE_EXP })
       localStorage_._store['glassy_token'] = jwt

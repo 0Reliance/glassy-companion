@@ -93,7 +93,8 @@ export default function AppShell({ activeView, onNavigate, user, showSettings, o
           {user && (
             <button
               onClick={onToggleSettings}
-              title={user?.email || 'Settings'}
+              title={showSettings ? 'Close settings' : 'Settings'}
+              aria-label={showSettings ? 'Close settings' : 'Settings'}
               className="glass-card"
               style={{
                 background: showSettings ? 'rgba(99,102,241,0.1)' : 'rgba(255,255,255,0.03)',

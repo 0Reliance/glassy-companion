@@ -5,6 +5,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased] - 2.22.0
+
+### Fixed
+
+- **Accounts with two-step sign-in can sign in.** Capture now asks for the code. Before, it
+  looked signed in, saved nothing, and asked for a sign-in again next time.
+- **Glassy not answering no longer looks like being signed out.** You stay signed in and can
+  keep saving. A notice says what is wrong and how many saves are waiting, and they send as
+  soon as Glassy answers.
+- **An address is checked before it is used.** Capture says when nothing answers there, or when
+  something answers that isn't Glassy.
+- **Changing to another Glassy keeps waiting saves.** They stay queued for the Glassy they were
+  made for.
+
+### Changed
+
+- **Choose where your Glassy is by name:** Glassy, Clear, or Glassy Desktop and your own. You can
+  paste an address without http://.
+
+### Security
+
+- **A sign-in ends before the address changes.** Changing the server while signed in could send
+  the old sign-in to the new address.
+
 ## [2.21.8] — 2026-12-17 — Quieter in the background, nothing from private windows, sign-out clears leftovers
 
 No new permissions. Includes everything in 2.21.7, which was not sent to the stores on its own.

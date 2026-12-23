@@ -10,6 +10,7 @@ vi.mock('../../lib/auth.js', () => ({
   getActiveAccountId: vi.fn(async () => null),
   getCachedUser: vi.fn(async () => null),
   renewSessionIfDue: vi.fn(async () => 'not-due'),
+  setBaseUrl: vi.fn(async () => {}),
   getApiContext: vi.fn(async () => ({ baseUrl: 'https://app.glassy.fyi', activeAccountId: null })),
 }))
 
@@ -143,8 +144,8 @@ vi.stubGlobal('navigator', { onLine: true })
 await import('../service-worker.js')
 
 const { saveDocument, saveBookmark, saveNote, searchBookmarks, saveCapture } = await import('../../lib/api.js')
-const { clearAuth } = await import('../../lib/auth.js')
-const { getQueue } = await import('../../lib/offlineQueue.js')
+const { clearAuth, verifyToken, setBaseUrl } = await import('../../lib/auth.js')
+const { getQueue, clearQueue } = await import('../../lib/offlineQueue.js')
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -327,6 +328,33 @@ describe('service-worker.js — context menu captures', () => {
     expect(payload.sourceUrl).toBe('https://target.example/post')
     expect(payload.title).toBe('Target post')
     expect(payload.contentType).toBe('bookmark')
+  })
+})
+
+describe('service-worker.js — which Glassy, and is it there', () => {
+  it('a Glassy that does not answer leaves the person signed in', async () => {
+    verifyToken.mockResolvedValueOnce({ ok: false, reason: 'no-answer', user: { id: 'u1' } })
+    expect(await sendMessage({ type: 'CHECK_AUTH' })).toEqual({ authenticated: true, reachable: false, user: { id: 'u1' } })
+    verifyToken.mockResolvedValueOnce({ ok: false, reason: 'signed-out' })
+    expect(await sendMessage({ type: 'CHECK_AUTH' })).toEqual({ authenticated: false, reachable: true, user: null })
+  })
+
+  it('sends waiting saves at once when Glassy answers, whatever their wait', async () => {
+    getQueue.mockResolvedValue([{ id: 'w', type: 'note', payload: {}, attempts: 6, nextAttemptAt: Date.now() + 3e6, baseUrl: 'https://app.glassy.fyi' }])
+    await sendMessage({ type: 'CHECK_AUTH' })
+    await vi.waitFor(() => expect(saveNote).toHaveBeenCalledTimes(1))
+    getQueue.mockResolvedValue([])
+  })
+
+  it('changing Glassy keeps waiting saves', async () => {
+    expect(await sendMessage({ type: 'SWITCH_SERVER', url: 'https://clear.glassy.fyi' })).toEqual({ ok: true, changed: true })
+    expect(setBaseUrl).toHaveBeenCalledWith('https://clear.glassy.fyi')
+    expect(clearQueue).not.toHaveBeenCalled()
+  })
+
+  it('counts saves waiting for another Glassy', async () => {
+    getQueue.mockResolvedValueOnce([{ id: 1, baseUrl: 'http://127.0.0.1:41625' }, { id: 2, baseUrl: 'https://app.glassy.fyi' }])
+    expect(await sendMessage({ type: 'GET_QUEUE_LENGTH' })).toEqual({ ok: true, count: 2, elsewhere: 1, elsewhereUrl: 'http://127.0.0.1:41625' })
   })
 })
 

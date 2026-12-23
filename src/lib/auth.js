@@ -7,6 +7,7 @@
  * User profile cache also lives in chrome.storage.local.
  */
 import { isAllowedServerUrl, SERVER_URL_RULE } from './urlUtils.js'
+import { glassyName, isThisComputer } from './connection.js'
 import { STORAGE_KEYS, DEFAULT_BASE_URL, API_PATHS } from './constants.js'
 
 // Cap interactive auth requests (login, verify) so an unreachable/hanging
@@ -184,62 +185,95 @@ export async function getApiContext() {
 
 /** Set a custom base URL (for self-hosted Glassy instances). */
 export async function setBaseUrl(url) {
-  const clean = url.replace(/\/$/, '')
+  const clean = url.replace(/\/+$/, '')
   // Accept HTTPS for any host, or HTTP for self-hosted local networks:
   // localhost, 127.0.0.1, [::1], private LAN (10/172.16/192.168), Tailscale (*.ts.net)
   if (!isAllowedServerUrl(clean)) {
     throw new Error(SERVER_URL_RULE)
   }
+  // A sign-in belongs to one Glassy. Drop it BEFORE the address changes, so no request can
+  // carry it to the new one. Saves still waiting stay queued for the Glassy they were made for.
+  if (clean !== (await getBaseUrl())) await clearAuth()
   await chrome.storage.local.set({ [STORAGE_KEYS.baseUrl]: clean })
-  // The contract cache carries the baseUrl inside its entry, so a stale manifest cannot
-  // be READ after a switch — but drop it anyway so storage does not keep the previous
-  // instance's capabilities around. Dynamic import because serverContract.js imports
-  // getBaseUrl from THIS module; a static import here would be circular.
-  const { invalidateServerContract } = await import('./serverContract.js')
-  await invalidateServerContract()
+  // The contract cache carries the baseUrl inside its entry, so a stale manifest cannot be
+  // READ after a switch; drop it anyway. By key, not through serverContract.js: this runs in
+  // the background worker, where Chrome refuses dynamic import(), and a static one is circular.
+  await chrome.storage.local.remove(STORAGE_KEYS.serverContract)
 }
 
-/**
- * Login with email + password.
- * Returns { ok: true, user, token } or { ok: false, error }.
- */
-export async function login(email, password) {
-  if (!email || !/.+@.+\..+/.test(email)) {
-    return { ok: false, error: 'Please enter a valid email address.' }
-  }
+/** What to say when the Glassy we are signing in to doesn't answer. */
+async function noAnswerMessage() {
+  const url = await getBaseUrl()
+  return isThisComputer(url)
+    ? 'Glassy on this computer isn’t answering. Open it, then sign in again.'
+    : `${glassyName(url)} isn’t answering. Check your connection and the address below.`
+}
+
+async function postAuth(path, body, fallbackError) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS)
   try {
     const baseUrl = await getBaseUrl()
-    const res = await fetch(`${baseUrl}${API_PATHS.login}`, {
+    const res = await fetch(`${baseUrl}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(body),
       signal: controller.signal,
     })
-    const data = await res.json()
-    if (!res.ok) return { ok: false, error: data.error || 'Login failed' }
-
-    await setToken(data.token)
-    await setCachedUser(data.user)
-    return { ok: true, user: data.user, token: data.token }
-  } catch (err) {
-    if (err?.name === 'AbortError') {
-      return { ok: false, error: 'Login timed out. Check the server URL and try again.' }
-    }
-    return { ok: false, error: 'Network error. Check your connection.' }
+    const data = await res.json().catch(() => null)
+    if (!res.ok) return { ok: false, status: res.status, error: data?.error || fallbackError }
+    return { ok: true, data }
+  } catch {
+    return { ok: false, error: await noAnswerMessage() }
   } finally {
     clearTimeout(timer)
   }
 }
 
+/** Store a finished sign-in. Never stores one without a token. */
+async function finishLogin(data) {
+  if (!data?.token || typeof data.token !== 'string') {
+    return { ok: false, error: 'This address didn’t answer like Glassy. Check the address below.' }
+  }
+  await setToken(data.token)
+  await setCachedUser(data.user)
+  return { ok: true, user: data.user, token: data.token }
+}
+
+/**
+ * Login with email + password.
+ * Returns { ok: true, user, token }, { ok: false, needsCode: true, mfaToken } for an account
+ * with two-step sign-in, or { ok: false, error }.
+ */
+export async function login(email, password) {
+  if (!email || !/.+@.+\..+/.test(email)) {
+    return { ok: false, error: 'Please enter a valid email address.' }
+  }
+  const res = await postAuth(API_PATHS.login, { email, password }, 'Glassy didn’t accept that sign-in. Check your email and password.')
+  if (!res.ok) return { ok: false, error: res.error }
+  if (res.data?.requires2FA && typeof res.data.mfaToken === 'string') {
+    return { ok: false, needsCode: true, mfaToken: res.data.mfaToken }
+  }
+  return finishLogin(res.data)
+}
+
+/** Second step of login() for an account with two-step sign-in. */
+export async function loginWithCode(mfaToken, code) {
+  const res = await postAuth(API_PATHS.loginCode, { mfaToken, code: String(code || '').trim() },
+    'That code didn’t match. Use the current code from your authenticator app, or a recovery code.')
+  if (!res.ok) return { ok: false, error: res.error }
+  return finishLogin(res.data)
+}
+
 /**
  * Verify the stored token is still valid by calling /api/ext/me.
- * Returns { ok: true, user } or { ok: false }.
+ * Returns { ok: true, user }, { ok: false, reason: 'signed-out' }, or
+ * { ok: false, reason: 'no-answer', user } when Glassy can't be reached: the person is
+ * still signed in, so the caller must not send them to the sign-in form.
  */
 export async function verifyToken() {
   const token = await getToken()
-  if (!token) return { ok: false }
+  if (!token) return { ok: false, reason: 'signed-out' }
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS)
@@ -254,8 +288,11 @@ export async function verifyToken() {
       // Transient server errors (5xx during a deploy/outage) must NOT wipe
       // the stored token — otherwise a brief backend blip logs every user
       // out of the extension (and drops their active-account context).
-      if (res.status === 401) await clearAuth()
-      return { ok: false }
+      if (res.status === 401) {
+        await clearAuth()
+        return { ok: false, reason: 'signed-out' }
+      }
+      return { ok: false, reason: 'no-answer', user: await getCachedUser() }
     }
     const user = await res.json()
     await setCachedUser(user)
@@ -265,7 +302,7 @@ export async function verifyToken() {
     }
     return { ok: true, user }
   } catch {
-    return { ok: false }
+    return { ok: false, reason: 'no-answer', user: await getCachedUser().catch(() => null) }
   } finally {
     clearTimeout(timer)
   }

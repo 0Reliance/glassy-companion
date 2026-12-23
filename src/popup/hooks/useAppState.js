@@ -31,6 +31,8 @@ export function isSidePanel() {
 export default function useAppState() {
   const [view, setView] = useState('loading')
   const [user, setUser] = useState(null)
+  // False while Glassy can't be reached. The person stays signed in and can keep saving.
+  const [reachable, setReachable] = useState(true)
   const [pageMeta, setPageMeta] = useState(null)
   const [ruleDefaults, setRuleDefaults] = useState(null)
   const [alreadySaved, setAlreadySaved] = useState(false)
@@ -86,6 +88,7 @@ export default function useAppState() {
           return
         }
         setUser(authRes.user)
+        setReachable(authRes.reachable !== false)
 
         setView(await resolveInitialView())
         const metaRes = await getActiveTabMeta()
@@ -237,11 +240,21 @@ export default function useAppState() {
 
   const handleLoginSuccess = useCallback(async (loggedInUser) => {
     setUser(loggedInUser)
+    setReachable(true)
     setView(await resolveInitialView())
     getActiveTabMeta()
       .then((res) => { if (res?.meta) setPageMeta(res.meta) })
       .catch(() => {})
   }, [resolveInitialView])
+
+  /** Ask again after Glassy didn't answer. */
+  const recheck = useCallback(async () => {
+    const res = await checkAuth().catch(() => null)
+    if (!res) return
+    if (!res.authenticated) { setView('login'); return }
+    if (res.user) setUser(res.user)
+    setReachable(res.reachable !== false)
+  }, [])
 
   const navigate = useCallback((target) => {
     setSaveStatus('idle')
@@ -272,6 +285,8 @@ export default function useAppState() {
   return {
     view,
     user,
+    reachable,
+    recheck,
     pageMeta,
     ruleDefaults,
     alreadySaved,
