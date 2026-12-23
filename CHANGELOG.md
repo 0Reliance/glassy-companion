@@ -14,6 +14,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   window, so Google accounts and two-step sign-in work. Glassy lists each connected browser under
   Settings, Your browser, where you can turn it off. Needs a Glassy that offers it; with an older
   one, Capture asks for your email and password as before.
+- **Capture finds Glassy Desktop by itself.** When it is open on this computer, Capture offers it
+  with one Connect button, and no address to copy. It also offers the Glassy open in the current tab.
+- **It follows Glassy Desktop to a new address.** If another program takes Glassy's port, Capture
+  makes sure it has found the same Glassy, carries on, and sends the saves that were waiting. If you
+  signed in with a password, it asks you to connect once more.
 
 New permission: `identity`, for the sign-in window. Browsers show no warning for it, and Capture
 doesn't use it to read your browser or Google account.
@@ -39,6 +44,8 @@ doesn't use it to read your browser or Google account.
 
 - **A sign-in ends before the address changes.** Changing the server while signed in could send
   the old sign-in to the new address.
+- **On this computer, the sign-in goes only to Glassy Desktop itself.** Another program at Glassy's
+  old address gets nothing.
 
 ## [2.21.8] — 2026-12-17 — Quieter in the background, nothing from private windows, sign-out clears leftovers
 

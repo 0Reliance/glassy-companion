@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { login, loginWithCode, getBaseUrl } from '../../lib/auth.js'
-import { getQueueLength } from '../hooks/useExtensionBridge.js'
+import { getQueueLength, switchServer } from '../hooks/useExtensionBridge.js'
 import ServerPicker from './ServerPicker.jsx'
 import ConnectCard from './ConnectCard.jsx'
+import FoundGlassy, { useFoundGlassy } from './FoundGlassy.jsx'
 import { DEFAULT_BASE_URL } from '../../lib/constants.js'
 import { checkGlassyAt, glassyName, isThisComputer } from '../../lib/connection.js'
 import { connectWay } from '../../lib/connect.js'
@@ -12,7 +13,7 @@ function displayHost(url) {
   try { return new URL(url).host } catch { return url }
 }
 
-export default function LoginCard({ onLoginSuccess }) {
+export default function LoginCard({ onLoginSuccess, connectNow = false }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -31,6 +32,9 @@ export default function LoginCard({ onLoginSuccess }) {
   const [way, setWay] = useState('checking')
   const [usePassword, setUsePassword] = useState(false)
   const checkRef = useRef(0)
+  const [auto, setAuto] = useState(connectNow)
+  const [waiting, setWaiting] = useState(false)
+  const found = useFoundGlassy(serverUrl)
 
   useEffect(() => {
     getBaseUrl().then(setServerUrl).catch(() => setServerUrl(DEFAULT_BASE_URL))
@@ -50,6 +54,17 @@ export default function LoginCard({ onLoginSuccess }) {
       .then((r) => setElsewhere(r?.elsewhere ? { count: r.elsewhere, url: r.elsewhereUrl } : null))
       .catch(() => {})
   }, [serverUrl])
+
+  async function useFound(url) {
+    const res = await switchServer(url)
+    if (!res?.ok) throw new Error('not switched')
+    startOver()
+    setUsePassword(false)
+    setAuto(true)
+    // Together with the address, so Connect never starts from the last one's answer.
+    setWay('checking')
+    setServerUrl(url)
+  }
 
   function startOver() {
     setMfaToken(null)
@@ -88,8 +103,9 @@ export default function LoginCard({ onLoginSuccess }) {
       <div className="animate-in" style={{ paddingTop: 4 }}>
         <ServerPicker
           current={serverUrl || DEFAULT_BASE_URL}
+          found={found?.baseUrl}
           onCancel={() => setEditingServer(false)}
-          onDone={(url) => { setServerUrl(url); setEditingServer(false); setUsePassword(false); startOver() }}
+          onDone={(url) => { setAuto(false); setServerUrl(url); setEditingServer(false); setUsePassword(false); startOver() }}
         />
       </div>
     )
@@ -100,6 +116,9 @@ export default function LoginCard({ onLoginSuccess }) {
 
   return (
     <div className="animate-in" style={{ display: 'flex', flexDirection: 'column', gap: 18, paddingTop: 4 }}>
+      {found && !waiting && !mfaToken && (
+        <FoundGlassy found={found} onUse={useFound} />
+      )}
       {way === 'checking' && (
         <div role="status" style={{ textAlign: 'center', padding: '22px 0', fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>
           Looking for {glassyName(serverUrl || DEFAULT_BASE_URL)}…
@@ -117,7 +136,7 @@ export default function LoginCard({ onLoginSuccess }) {
         </div>
       )}
       {canAllow && !usePassword && (
-        <ConnectCard way={way} serverUrl={serverUrl} onConnected={onLoginSuccess} onUsePassword={() => setUsePassword(true)} />
+        <ConnectCard key={serverUrl} way={way} serverUrl={serverUrl} auto={auto} onWaiting={setWaiting} onConnected={onLoginSuccess} onUsePassword={() => setUsePassword(true)} />
       )}
       {showForm && (<>
       {/* Heading — header already shows the brand chip, so keep this lean. */}

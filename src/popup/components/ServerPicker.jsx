@@ -15,10 +15,10 @@ const CHOICES = [
 ]
 
 /** Choose which Glassy this browser saves to. Nothing changes until that Glassy answers. */
-export default function ServerPicker({ current, onDone, onCancel }) {
+export default function ServerPicker({ current, found, onDone, onCancel }) {
   const start = CHOICES.find(c => c.url === current)?.id || 'own'
   const [choice, setChoice] = useState(start)
-  const [address, setAddress] = useState(start === 'own' ? current : '')
+  const [address, setAddress] = useState(found || (start === 'own' ? current : ''))
   const [checking, setChecking] = useState(false)
   const [problem, setProblem] = useState('')
   const [askLocal, setAskLocal] = useState(null)
@@ -84,7 +84,7 @@ export default function ServerPicker({ current, onDone, onCancel }) {
       {choice === 'own' && (
         <div>
           <label htmlFor="companion-server" style={{ display: 'block', fontSize: 11, color: 'rgba(255,255,255,0.7)', marginBottom: 5 }}>
-            Its address, shown in Glassy under Apps
+            {found && address === found ? 'Capture found this address' : 'Its address, shown in Glassy under Apps'}
           </label>
           <input
             id="companion-server"

@@ -71,6 +71,18 @@ export default function Popup() {
     navigate('login')
   }, [navigate, setUser, setPageMeta])
 
+  // Glassy Desktop at a new address: straight on to Allow there.
+  const [connectNow, setConnectNow] = useState(false)
+  const handleMoved = useCallback(() => {
+    setConnectNow(true)
+    handleLogout()
+  }, [handleLogout])
+
+  const handleSignedIn = useCallback((u) => {
+    setConnectNow(false)
+    handleLoginSuccess(u)
+  }, [handleLoginSuccess])
+
   const toggleSettings = useCallback(() => {
     setShowSettings(s => !s)
   }, [])
@@ -101,10 +113,10 @@ export default function Popup() {
       {!showSettings && (
         <main style={{ padding: '12px 14px 14px' }}>
           {view === 'loading' && <LoadingView />}
-          {isAuthed && !reachable && <ConnectionNotice onCheckAgain={recheck} refreshOn={saveStatus} />}
+          {isAuthed && !reachable && <ConnectionNotice onCheckAgain={recheck} onMoved={handleMoved} refreshOn={saveStatus} />}
 
           {view === 'login' && (
-            <LoginCard onLoginSuccess={handleLoginSuccess} />
+            <LoginCard onLoginSuccess={handleSignedIn} connectNow={connectNow} />
           )}
 
           {view === 'save' && (

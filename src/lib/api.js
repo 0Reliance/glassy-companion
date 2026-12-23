@@ -3,6 +3,7 @@
  * Reads the token from chrome.storage.local on each call (auth.js owns the key).
  */
 import { getToken, getBaseUrl, getActiveAccountId, getApiContext, clearAuth } from './auth.js'
+import { lostTouch, reachHome } from './home.js'
 import { API_PATHS } from './constants.js'
 import { isAllowedServerUrl, SERVER_URL_RULE } from './urlUtils.js'
 
@@ -66,7 +67,11 @@ async function apiFetch(path, options = {}, _retryCount = 0) {
     throw Object.assign(new ApiError(0, SERVER_URL_RULE), { code: 'INSECURE_SERVER_URL' })
   }
 
-  const url = `${baseUrl}${path}`
+  // Glassy Desktop may be at a new address, with another program at the old one. The sign-in
+  // goes only to Glassy itself (lib/home.js).
+  const reached = await reachHome(baseUrl, token)
+  if (!reached) throw new ApiError(0, 'Glassy on this computer isn’t answering.')
+  const url = `${reached}${path}`
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 30_000)
@@ -91,6 +96,7 @@ async function apiFetch(path, options = {}, _retryCount = 0) {
     })
   } catch (networkErr) {
     clearTimeout(timer)
+    await lostTouch()
     if (networkErr.name === 'AbortError') {
       throw new ApiError(0, 'Request timed out.')
     }

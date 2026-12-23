@@ -27,6 +27,8 @@ vi.mock('../../hooks/useExtensionBridge.js', () => ({
   cancelConnect: vi.fn(async () => ({ ok: true })),
   checkAuth: (...a) => checkAuth(...a),
 }))
+const findGlassy = vi.fn(async () => null)
+vi.mock('../../../lib/home.js', () => ({ findGlassy: (...a) => findGlassy(...a) }))
 vi.mock('../../../lib/auth.js', () => ({
   login: (...a) => login(...a),
   loginWithCode: (...a) => loginWithCode(...a),
@@ -130,6 +132,20 @@ describe('LoginCard', () => {
     await render(createElement(LoginCard, { onLoginSuccess: vi.fn() }))
     expect(text()).toContain('Glassy isn’t answering')
     expect(container.querySelector('input[type="password"]')).toBeNull()
+  })
+
+  it('offers Glassy Desktop when it is open here, and goes straight on to Allow', async () => {
+    checkGlassyAt.mockResolvedValue(allows(true))
+    findGlassy.mockResolvedValue({ baseUrl: 'http://127.0.0.1:43210', where: 'desktop' })
+    startConnect.mockResolvedValueOnce({ state: { phase: 'code', code: 'KTMW' } })
+    await render(createElement(LoginCard, { onLoginSuccess: vi.fn() }))
+    expect(text()).toContain('Glassy Desktop is open on this computer')
+    await click('Connect')
+    expect(switchServer).toHaveBeenCalledWith('http://127.0.0.1:43210')
+    expect(startConnect).toHaveBeenCalledTimes(1)
+    expect(text()).toContain('KTMW')
+    expect(text()).not.toContain('Glassy Desktop is open')
+    findGlassy.mockResolvedValue(null)
   })
 
   it('asks for the code, then signs in with it', async () => {

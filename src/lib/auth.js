@@ -8,6 +8,7 @@
  */
 import { isAllowedServerUrl, SERVER_URL_RULE } from './urlUtils.js'
 import { glassyName, isThisComputer } from './connection.js'
+import { lostTouch, newSignIn, reachHome, rememberHome } from './home.js'
 import { STORAGE_KEYS, DEFAULT_BASE_URL, API_PATHS } from './constants.js'
 
 // Cap interactive auth requests (login, verify) so an unreachable/hanging
@@ -128,6 +129,7 @@ export async function clearAuth() {
   await chrome.storage.local.remove(STORAGE_KEYS.token)
   await chrome.storage.local.remove(STORAGE_KEYS.activeAccountId)
   await chrome.storage.local.remove(STORAGE_KEYS.user)
+  await chrome.storage.local.remove(STORAGE_KEYS.connection)
   // Belt-and-braces: also drop any legacy session-scoped copies from older builds.
   try {
     await chrome.storage.session.remove(STORAGE_KEYS.token)
@@ -235,6 +237,7 @@ async function finishLogin(data) {
   if (!data?.token || typeof data.token !== 'string') {
     return { ok: false, error: 'This address didn’t answer like Glassy. Check the address below.' }
   }
+  await newSignIn(await getBaseUrl()).catch(() => {})
   await setToken(data.token)
   await setCachedUser(data.user)
   return { ok: true, user: data.user, token: data.token }
@@ -278,7 +281,8 @@ export async function verifyToken() {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS)
   try {
-    const baseUrl = await getBaseUrl()
+    const baseUrl = await reachHome(await getBaseUrl(), token)
+    if (!baseUrl) return { ok: false, reason: 'no-answer', user: await getCachedUser() }
     const activeAccountId = await getActiveAccountId()
     const headers = { Authorization: `Bearer ${token}` }
     if (activeAccountId) headers['X-Account-Id'] = activeAccountId
@@ -300,8 +304,10 @@ export async function verifyToken() {
     if (user.activeAccountId && !activeAccountId) {
       await setActiveAccountId(user.activeAccountId)
     }
+    await rememberHome(baseUrl, user.id).catch(() => {})
     return { ok: true, user }
   } catch {
+    await lostTouch()
     return { ok: false, reason: 'no-answer', user: await getCachedUser().catch(() => null) }
   } finally {
     clearTimeout(timer)
@@ -335,7 +341,9 @@ export function renewSessionIfDue() {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS)
     try {
-      const { baseUrl, activeAccountId } = await getApiContext()
+      const { baseUrl: chosen, activeAccountId } = await getApiContext()
+      const baseUrl = await reachHome(chosen, token)
+      if (!baseUrl) return 'failed'
       const res = await fetch(`${baseUrl}${API_PATHS.renewSession}`, {
         method: 'POST',
         headers: {

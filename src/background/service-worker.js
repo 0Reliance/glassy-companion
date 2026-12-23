@@ -5,8 +5,9 @@
 import { getToken, verifyToken, clearAuth, setActiveAccountId, getActiveAccountId, getCachedUser, renewSessionIfDue, getApiContext, setBaseUrl } from '../lib/auth.js'
 import { saveBookmark, saveNote, saveDocument, searchBookmarks, checkUrl, saveCapture, createHighlight, deleteBookmark } from '../lib/api.js'
 import { glassyName, isThisComputer } from '../lib/connection.js'
+import { movesDone, movesTo, reachHome } from '../lib/home.js'
 import { CONNECT_ALARM, cancelConnect, currentConnection, getConnectState, resumeConnect, startConnect, turnOffConnection, whenConnected } from '../lib/connect.js'
-import { enqueue, getQueue, applyFlushOutcomes, clearQueue, trimQueueTo, isDue } from '../lib/offlineQueue.js'
+import { enqueue, getQueue, applyFlushOutcomes, clearQueue, trimQueueTo, isDue, rehomeQueue } from '../lib/offlineQueue.js'
 import { getSettings, invalidateAccountScopedCaches } from '../lib/cache.js'
 import { planBackgroundSaveFailure, planQueueFailure } from './savePolicy.js'
 import { assemblePremiumMarkdown } from '../lib/premiumMarkdown.js'
@@ -18,6 +19,7 @@ import {
   CTX_SAVE_HIGHLIGHT,
   CTX_QUICK_NOTE,
   ALARM_OFFLINE_SYNC,
+  STORAGE_KEYS,
 } from '../lib/constants.js'
 import { buildCaptureItem } from '../lib/capturePipeline.js'
 import { startBridge as startObsidianBridge, stopBridge as stopObsidianBridge } from '../lib/obsidianBridge.js'
@@ -542,13 +544,17 @@ async function flushQueue({ skipWait = false } = {}) {
   _queueFlushing = true
 
   try {
-    const queue = await getQueue()
+    let queue = await getQueue()
     if (queue.length === 0) {
       await chrome.alarms.clear(ALARM_OFFLINE_SYNC).catch(() => {})
       return
     }
     const token = await getToken()
     if (!token) return
+    // Glassy Desktop may have moved since these were saved: find it before choosing which
+    // saves are its own.
+    await reachHome((await getApiContext()).baseUrl, token)
+    if (await bringSavesHome()) queue = await getQueue()
 
     let currentBaseUrl = null
     try { currentBaseUrl = normalizeBaseUrl((await getApiContext()).baseUrl) } catch { /* keep null */ }
@@ -622,6 +628,16 @@ async function flushQueue({ skipWait = false } = {}) {
 function sameServer(item, currentBaseUrl) {
   if (!item?.baseUrl || !currentBaseUrl) return true
   return normalizeBaseUrl(item.baseUrl) === currentBaseUrl
+}
+
+/** Saves made while Glassy Desktop was at another address belong to its address now. */
+async function bringSavesHome() {
+  const { baseUrl } = await getApiContext()
+  const from = await movesTo(baseUrl)
+  if (!from.length) return false
+  await rehomeQueue(from, baseUrl)
+  await movesDone()
+  return true
 }
 
 /** Tell the person about queued saves their Glassy refused for good. */
@@ -732,7 +748,7 @@ async function handleMessage(message) {
       await invalidateAccountScopedCaches().catch(() => {})
       await chrome.storage.local.remove([
         'glassy_note_draft', 'glassy_bookmark_draft', 'glassy_pending_screenshot',
-        'glassy_pending_element', 'glassy_tag_frequencies',
+        'glassy_pending_element', 'glassy_tag_frequencies', STORAGE_KEYS.home,
       ]).catch(() => {})
       await syncOfflineAlarm().catch(() => {})
       await chrome.storage.session.remove('glassy_badge_count')
@@ -776,6 +792,7 @@ async function handleMessage(message) {
     }
 
     case 'GET_QUEUE_LENGTH': {
+      await bringSavesHome().catch(() => {})
       const q = await getQueue()
       const here = normalizeBaseUrl((await getApiContext()).baseUrl)
       const elsewhere = q.filter(item => !sameServer(item, here))

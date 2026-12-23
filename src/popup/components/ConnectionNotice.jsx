@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react'
 import { glassyName, isThisComputer } from '../../lib/connection.js'
 import { getBaseUrl } from '../../lib/auth.js'
-import { getQueueLength } from '../hooks/useExtensionBridge.js'
+import FoundGlassy, { useFoundGlassy } from './FoundGlassy.jsx'
+import { getQueueLength, switchServer } from '../hooks/useExtensionBridge.js'
 
 /**
  * Shown over the normal popup when Glassy can't be reached. The person is still signed in and
  * can keep saving; the notice says what is wrong, what is waiting, and what will happen.
  */
-export default function ConnectionNotice({ onCheckAgain, refreshOn }) {
+export default function ConnectionNotice({ onCheckAgain, onMoved, refreshOn }) {
   const [url, setUrl] = useState('')
   const [waiting, setWaiting] = useState(0)
   const [checking, setChecking] = useState(false)
@@ -18,6 +19,8 @@ export default function ConnectionNotice({ onCheckAgain, refreshOn }) {
   }, [refreshOn])
 
   const local = isThisComputer(url)
+  // Signed in with a password: Capture can't be sure it is the same Glassy, so the person says.
+  const found = useFoundGlassy(local ? url : null)
   const saves = waiting === 0
     ? 'You can keep saving. Saves wait here and send when it answers.'
     : `${waiting === 1 ? '1 save is' : `${waiting} saves are`} waiting here and will send when it answers.`
@@ -25,6 +28,22 @@ export default function ConnectionNotice({ onCheckAgain, refreshOn }) {
   async function check() {
     setChecking(true)
     try { await onCheckAgain() } finally { setChecking(false) }
+  }
+
+  if (found?.where === 'desktop') {
+    return (
+      <div style={{ marginBottom: 12 }}>
+        <FoundGlassy
+          found={found}
+          note={`It has a new address. Connect once more${waiting ? ', and the saves waiting here go with you' : ''}.`}
+          onUse={async (to) => {
+            const res = await switchServer(to)
+            if (!res?.ok) throw new Error('not switched')
+            onMoved()
+          }}
+        />
+      </div>
+    )
   }
 
   return (

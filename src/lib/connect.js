@@ -17,6 +17,7 @@
  */
 import { API_PATHS, STORAGE_KEYS } from './constants.js'
 import { getBaseUrl, setToken, clearAuth } from './auth.js'
+import { newSignIn, reachHome } from './home.js'
 import { checkGlassyAt, glassyName, isThisComputer } from './connection.js'
 
 export const CONNECT_KEY = 'glassy_connect'
@@ -248,7 +249,7 @@ export async function resumeConnect() {
   }
 }
 
-async function finish(run, baseUrl, { token, name }) {
+async function finish(run, baseUrl, { token, id, name }) {
   // Cancelled or moved to another Glassy in the last moment: hand the connection back.
   if (!await stillCurrent(run) || (await getBaseUrl()) !== baseUrl) {
     await turnOffConnection(baseUrl, token)
@@ -256,7 +257,9 @@ async function finish(run, baseUrl, { token, name }) {
   }
   await chrome.alarms.clear(CONNECT_ALARM).catch(() => {})
   await clearAuth()
+  await newSignIn(baseUrl).catch(() => {})
   await setToken(token)
+  if (id) await chrome.storage.local.set({ [STORAGE_KEYS.connection]: { id, baseUrl } })
   await writeState({ phase: 'connected', name })
   await onConnected({ baseUrl, name })
 }
@@ -297,5 +300,7 @@ export async function turnOffConnection(baseUrl, token) {
 export async function currentConnection() {
   const stored = await chrome.storage.local.get(STORAGE_KEYS.token)
   const token = stored?.[STORAGE_KEYS.token]
-  return isBrowserToken(token) ? { baseUrl: await getBaseUrl(), token } : null
+  if (!isBrowserToken(token)) return null
+  const baseUrl = await reachHome(await getBaseUrl(), token)
+  return baseUrl ? { baseUrl, token } : null
 }

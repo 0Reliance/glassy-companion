@@ -211,6 +211,15 @@ async function trimQueueToNow(max) {
   return max
 }
 
+/** Saves waiting for Glassy at an old address wait for its new one instead (lib/home.js). */
+export function rehomeQueue(from, to) {
+  return exclusive(async () => {
+    const queue = await loadQueue()
+    if (!queue.some((item) => from.includes(item.baseUrl))) return
+    await saveQueue(queue.map((item) => (from.includes(item.baseUrl) ? { ...item, baseUrl: to } : item)))
+  })
+}
+
 /** Clear the entire queue (e.g., on logout). */
 export function clearQueue(...args) {
   return exclusive(() => clearQueueNow(...args))

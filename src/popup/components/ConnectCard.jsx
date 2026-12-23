@@ -11,7 +11,7 @@ const link = { background: 'none', border: 'none', cursor: 'pointer', fontSize: 
  * Connect by choosing Allow in Glassy. The background worker does it (lib/connect.js); this
  * shows where it is, also when the popup was closed and opened again meanwhile.
  */
-export default function ConnectCard({ way, serverUrl, onConnected, onUsePassword }) {
+export default function ConnectCard({ way, serverUrl, auto, onConnected, onUsePassword, onWaiting }) {
   const [state, setState] = useState({ phase: 'idle' })
   const name = glassyName(serverUrl)
   const doneRef = useRef(false)
@@ -52,6 +52,12 @@ export default function ConnectCard({ way, serverUrl, onConnected, onUsePassword
     if (r?.state) setState(r.state)
     else setState({ phase: 'stopped', message: 'Capture couldn’t start connecting. Close it, open it again and choose Connect.' })
   }
+
+  // The person already chose Connect on "Glassy Desktop is open on this computer".
+  const autoRef = useRef(auto)
+  useEffect(() => { if (autoRef.current) { autoRef.current = false; start() } }, [])
+  const waiting = state.phase === 'code' || state.phase === 'window'
+  useEffect(() => { onWaiting?.(waiting) }, [waiting, onWaiting])
 
   async function cancel() {
     await cancelConnect().catch(() => {})

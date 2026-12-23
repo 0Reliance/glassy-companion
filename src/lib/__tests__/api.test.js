@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 
 // Mock auth module before importing api
+vi.mock('../home.js', () => ({ reachHome: vi.fn(async (url) => url), lostTouch: vi.fn(async () => {}) }))
 vi.mock('../auth.js', () => ({
   getToken: vi.fn(() => Promise.resolve('test-token')),
   getBaseUrl: vi.fn(() => Promise.resolve('https://glassy.test')),

@@ -26,6 +26,7 @@
  * is the only one, and it keeps a single connection.
  */
 
+import { reachHome } from './home.js'
 import { getSettings } from './cache.js'
 import { getBaseUrl, getToken } from './auth.js'
 import { obsidianFetch } from './obsidianFetch.js'
@@ -299,11 +300,17 @@ function closeConnection() {
  */
 async function connectSSEInServiceWorker() {
   if (isBridgeConnected()) return
-  const baseUrl = await getBaseUrl()
   const token = await getToken()
+  const baseUrl = await reachHome(await getBaseUrl(), token)
 
   if (!token) {
     await updateBridgeStatus({ connected: false, error: 'Not authenticated with Glassy' })
+    return
+  }
+
+  if (!baseUrl) {
+    await updateBridgeStatus({ connected: false, error: 'Couldn’t start the Obsidian bridge: your Glassy didn’t answer. Trying again shortly.' })
+    scheduleReconnect()
     return
   }
 

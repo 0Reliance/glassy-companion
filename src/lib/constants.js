@@ -41,6 +41,7 @@ export const API_PATHS = {
   // Connect with Allow (lib/connect.js). Only where the manifest says browserConnect.
   connectRequests: '/api/connect/requests',
   connectToken: '/api/connect/browser/token',
+  connectProve: '/api/connect/browser/prove',
   connectCurrent: '/api/connect/browser/current',
   // Obsidian vault — Phase A: Vault Browser (all routed through the server bridge)
   obsidianVault: '/api/obsidian/vault',
@@ -65,6 +66,9 @@ export const STORAGE_KEYS = {
   settings: 'glassy_settings',
   offlineQueue: 'glassy_offline_queue',
   serverContract: 'glassy_server_contract',
+  // Glassy Desktop at another address (lib/home.js)
+  home: 'glassy_home',
+  connection: 'glassy_connection',
 }
 
 export const DEFAULT_SETTINGS = {
