@@ -141,7 +141,7 @@ Choose "On this site".
 | Support email | hello@glassy.fyi |
 | Support website | https://github.com/0Reliance/glassy-companion/issues |
 | License | GNU Affero General Public License v3.0 (`LICENSE`) |
-| Privacy policy | Paste the text of `PRIVACY_POLICY.md` |
+| Privacy policy | Tick "This add-on has a Privacy Policy" and paste the text of `PRIVACY_POLICY.md`, with its tables written as lists |
 | Screenshots | `01-save.png`, `02-search.png` and `03-note.png`. Not `04-side-panel.png`, which Firefox does not have, or `05-sign-in.png`, which shows the sign-in from before 2.22.0 |
 
 **Notes to reviewer**
