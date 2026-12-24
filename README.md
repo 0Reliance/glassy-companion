@@ -38,7 +38,7 @@ Desktop or your own server, choose **Change** under **Saving to** first. Glassy 
 address under **Apps**. A Glassy you run with Docker is at `http://localhost:3000` unless you chose
 another port. Capture checks that a Glassy answers there before it uses the address.
 
-<img src="store/screenshots/05-sign-in.png" alt="Glassy Capture's sign-in over an article: email, password, Sign in, and the server it will use, app.glassy.fyi, with a Change button" width="100%">
+<img src="store/screenshots/05-sign-in.png" alt="Glassy Capture over an article before it is connected: a Connect button, and where it will save, app.glassy.fyi, with a Change button" width="100%">
 
 ## What it does
 

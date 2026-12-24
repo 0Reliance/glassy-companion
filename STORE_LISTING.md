@@ -86,7 +86,7 @@ English (United States)
 
 Five, each 1280×800, in `store/screenshots/`. They are taken from this build
 against a local Glassy with sample data (`store/README.md` says how).
-Firefox Add-ons gets the first three.
+Firefox Add-ons gets all but the side panel.
 
 | File | Shows |
 |---|---|
@@ -94,4 +94,4 @@ Firefox Add-ons gets the first three.
 | `02-search.png` | Finding a page you saved, from the popup |
 | `03-note.png` | Writing a note without leaving the page |
 | `04-side-panel.png` | The side panel next to a page (Chrome and Edge only) |
-| `05-sign-in.png` | Signing in with email and password. Out of date: since 2.22.0 the first screen is Connect. Retake it before the next upload |
+| `05-sign-in.png` | Connecting to Glassy's cloud app or your own server |
