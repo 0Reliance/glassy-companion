@@ -106,7 +106,7 @@ faster when the reviewer is handed an account:
 |---|---|
 | Username | `<reviewer account email>` |
 | Password | `<reviewer account password>` |
-| Additional instructions | Click the toolbar button and sign in with the account above (the server address is already set to Glassy's cloud app). Open any article and click Save. Note, Bookmarks and Library are the other tabs in the popup. |
+| Additional instructions | Click the toolbar button and choose Connect. Glassy opens in a window: sign in there with the account above and choose Allow. ("Use email and password instead" in the popup also works.) Open any article and click Save. Note, Bookmarks and Library are the other tabs in the popup. |
 
 The account is the owner's to create. Do not write its password in this file or anywhere
 in the repo; type it into each store's form.
@@ -131,32 +131,49 @@ Choose "On this site".
 | Field | Paste |
 |---|---|
 | Upload | `glassy-companion-v2.22.0-firefox.xpi` |
-| Compatible with | Firefox (desktop) |
+| Compatible with | Firefox (desktop) only. Not Android: the package's data declaration needs Firefox for Android 142 |
 | Do you use a code generator, minifier or bundler? | Yes. Then upload `glassy-capture-v2.22.0-source.zip` |
 | Name | Glassy Capture |
 | Summary | The "Summary" line of `STORE_LISTING.md` |
-| Description | The "Description" section of `STORE_LISTING.md` |
+| Description | The "Description" section of `STORE_LISTING.md`, without the side panel: Firefox has none. Leave out the side panel bullet, "and so can the side panel in Chrome and Edge", and "and, while the side panel is open, the page you switch to" |
+| Experimental / requires payment | Leave both unticked: a free account is enough |
 | Categories | Bookmarks |
+| Support email | hello@glassy.fyi |
 | Support website | https://github.com/0Reliance/glassy-companion/issues |
-| License | The one in `LICENSE` |
-| Privacy policy | Paste the text of `PRIVACY_POLICY.md` |
-| Screenshots | The five files in `store/screenshots/` |
+| License | GNU Affero General Public License v3.0 (`LICENSE`) |
+| Privacy policy | Tick "This add-on has a Privacy Policy" and paste the text of `PRIVACY_POLICY.md`, with its tables written as lists |
+| Screenshots | All but `04-side-panel.png`, which Firefox does not have. (2.22.0 went in with the first three: `05-sign-in.png` was retaken after it was sent) |
 
 **Notes to reviewer**
 
-> Build: Node.js 22 and npm 10 on Linux, macOS or Windows.
-> `npm ci`
-> `npm run build:firefox`
-> `npm run zip:firefox`
-> The result is `glassy-companion-v2.22.0-firefox.xpi`, built from `dist-firefox/`. The bundler is Vite with @crxjs/vite-plugin; no code is fetched at run time.
+Keep the "We rebuilt it" sentence only after doing that for the version you upload.
+
+> BUILD
+> Node.js 22 and npm 10, on Linux, macOS or Windows:  
+> npm ci  
+> npm run build:firefox  
+> npm run zip:firefox  
+> The result is glassy-companion-v2.22.0-firefox.xpi, built from dist-firefox/. We rebuilt it from the attached source with Node 22.24 and npm 10.9, and the files are identical to the uploaded package. The bundler is Vite with @crxjs/vite-plugin. No code is fetched at run time.
 >
-> To test: the extension signs in to a Glassy server. A free account, made at https://app.glassy.fyi, is enough for every feature. A test account is provided: email `<reviewer account email>`, password `<reviewer account password>`.
+> TO TEST
+> The extension needs a Glassy account. A free one, made at https://app.glassy.fyi, is enough to save, write notes and search.  
+> 1. Sign in at https://app.glassy.fyi.  
+> 2. Open any article, click the toolbar button and choose Connect. Glassy opens in a window; choose Allow. ("Use email and password instead" also works.)  
+> 3. Click Save. Note, Bookmarks and Library are the other tabs in the popup.
 >
-> Data: the manifest declares `data_collection_permissions` (authenticationInfo, personallyIdentifyingInfo, websiteContent, browsingActivity). All of it goes only to the Glassy server the user signs in to. `browsingActivity` covers the address of the page the user opens the extension on and of pages they save, and, only if they turn on the optional setting "Mark pages I already saved" (off by default), the address of each page they open.
+> DATA
+> The manifest declares authenticationInfo, personallyIdentifyingInfo, websiteContent and browsingActivity. All of it goes only to the Glassy server the user connects. browsingActivity covers the address of the page the user opens the extension on and of pages they save and, only if they turn on "Mark pages I already saved" (off by default), the address of each page they open. When the user chooses Connect, the browser and system name (such as "Firefox on Windows") is sent once so they can recognise this browser in their Glassy.
+>
+> LINTER WARNINGS
+> sidePanel: this code runs only in Chrome and Edge; it is not used in Firefox.  
+> innerHTML: the two warnings are in the bundled React library (assets/vendor-react). Note previews are rendered from Markdown that is escaped or sanitised first (src/lib/premiumMarkdown.js, src/lib/markdownRenderer.js in the source).
 
 What Firefox shows the person at install comes from the package: the permissions, and the
 data declaration above. The Firefox build needs Firefox 140 or later, the first version
 with that install prompt.
+
+The Developer Hub asks for a fresh sign-in with two-step verification before a submission, and a
+first-time developer accepts Mozilla's agreement. Both are the owner's to do.
 
 ---
 
@@ -176,7 +193,7 @@ Upload the same zip as Chrome. Edge asks for the same things under slightly diff
 | Website URL | https://www.glassy.fyi |
 | Support contact | https://github.com/0Reliance/glassy-companion/issues |
 | Store logo | `store/logo-300x300.png` (300×300, Edge's recommended size) |
-| Notes for certification | The "To test" paragraph from the Firefox reviewer notes above, with the reviewer account filled in |
+| Notes for certification | The "To test" steps from the Firefox reviewer notes above, with a reviewer account if there is one |
 
 ---
 

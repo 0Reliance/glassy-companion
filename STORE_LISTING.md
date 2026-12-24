@@ -56,13 +56,15 @@ Save this page, write a note and open Glassy Capture can each have a shortcut, a
 
 YOUR DATA
 
-What you save goes to the Glassy you sign in to, and nowhere else: Glassy's cloud app at app.glassy.fyi, or your own Glassy Self-Host server. Glassy Capture has no analytics, no ads and no tracking. It reads a page when you open Glassy Capture on it or save, highlight or capture it, and, while the side panel is open, the page you switch to. The saved-page mark, which checks each page you open, is off unless you turn it on.
+What you save goes to the Glassy you connect, and nowhere else: Glassy's cloud app at app.glassy.fyi, or a Glassy you run yourself. If you connect Obsidian, saves you send there go to the vault on your own computer. Glassy Capture has no analytics, no ads and no tracking. It reads a page when you open Glassy Capture on it or save, highlight or capture it, and, while the side panel is open, the page you switch to. The saved-page mark, which checks each page you open, is off unless you turn it on.
 
 Glassy Capture is open source: github.com/0Reliance/glassy-companion
 
 WHAT YOU NEED
 
-A Glassy account. A free account is enough to save, write notes and search. See what each plan includes at www.glassy.fyi/pricing. Glassy Capture also works with your own Glassy Self-Host server.
+A Glassy account. A free account is enough to save, write notes and search. See what each plan includes at www.glassy.fyi/pricing. Glassy Capture also works with Glassy Desktop and with your own Glassy Self-Host server.
+
+To connect, click the toolbar button, choose Connect, then choose Allow in Glassy. You don't need to type a password into the extension.
 
 ## Category
 
@@ -84,11 +86,12 @@ English (United States)
 
 Five, each 1280×800, in `store/screenshots/`. They are taken from this build
 against a local Glassy with sample data (`store/README.md` says how).
+Firefox Add-ons gets all but the side panel.
 
 | File | Shows |
 |---|---|
 | `01-save.png` | Saving the page you are on |
 | `02-search.png` | Finding a page you saved, from the popup |
 | `03-note.png` | Writing a note without leaving the page |
-| `04-side-panel.png` | The side panel next to a page |
-| `05-sign-in.png` | Signing in to Glassy's cloud app or your own server |
+| `04-side-panel.png` | The side panel next to a page (Chrome and Edge only) |
+| `05-sign-in.png` | Connecting to Glassy's cloud app or your own server |

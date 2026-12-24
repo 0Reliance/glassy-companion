@@ -1,6 +1,6 @@
 # Privacy policy: Glassy Capture
 
-**Last Updated:** November 13, 2026
+**Last Updated:** December 23, 2026
 
 Glassy Capture is a browser extension that saves pages, links, highlights and notes to your Glassy, and searches your Glassy library. This page says what the extension reads, where it sends it, and what it keeps in your browser.
 
