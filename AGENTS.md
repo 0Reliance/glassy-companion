@@ -35,7 +35,8 @@ their Glassy.
    - Chromium: open `chrome://extensions` (or `edge://`, `brave://`, `opera://extensions`), turn
      on **Developer mode**, click **Load unpacked**, choose `~/glassy-capture/chrome`.
    - Firefox: open `about:debugging` → **This Firefox** → **Load Temporary Add-on**, choose the
-     `.xpi`. Tell them it stays until Firefox restarts (it isn't signed by Mozilla yet).
+     `.xpi`. Tell them this copy stays only until Firefox restarts; the one from
+     [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/glassy-capture/) stays and updates by itself.
 5. **Connect.** They click the Glassy icon. For Clear, Glassy Desktop or their own server, they
    choose **Change** under **Saving to**, pick it and choose **Use this Glassy**. Then they
    choose **Connect** here and **Allow** in Glassy, after checking that both show the same four
@@ -105,6 +106,6 @@ whether the test save was found and how you checked, and anything you could not 
 | "Glassy can’t confirm this is Glassy Capture" | They loaded it by hand, so it has no store id | Normal. They can allow it if they just started connecting it. |
 | Sign-in fails | Wrong address or account | Check `GET <address>/api/health`, then the email. Their own Glassy has one account: theirs. |
 | A save says "Saved on this device" | Their Glassy isn't reachable right now | Nothing is lost; it goes through when the Glassy is back. Check it is running. |
-| Firefox: the add-on is gone | Firefox restarted | Load the `.xpi` again (step 4). |
+| Firefox: the add-on is gone | Firefox restarted | Install it from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/glassy-capture/), which stays. |
 
 Problems with these instructions: https://github.com/0Reliance/glassy-companion/issues.

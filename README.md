@@ -23,14 +23,14 @@ or [run Glassy on your own machine](https://github.com/0Reliance/glassy-selfhost
 **Chrome, Edge, Brave, Arc or Opera:** install it from the
 [Chrome Web Store](https://chromewebstore.google.com/detail/dbdmdlnpfingmednklnecjicldfinjlh). It updates by itself.
 
-**Firefox 140 or newer:** download `glassy-companion-v2.22.0-firefox.xpi` from the
-[latest release](https://github.com/0Reliance/glassy-companion/releases/latest), open `about:debugging`, choose
-**This Firefox**, click **Load Temporary Add-on** and choose the `.xpi`. It stays until Firefox restarts; it isn't
-in Mozilla's store yet.
+**Firefox 140 or newer:** install it from
+[Firefox Add-ons](https://addons.mozilla.org/firefox/addon/glassy-capture/). It updates by itself.
 
-**By hand, if you can't use the store:** the same release has `glassy-companion-v2.22.0.zip`. Unzip it, open
-`chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the folder. A copy installed
-this way doesn't update by itself.
+**By hand, if you can't use the store:** the
+[latest release](https://github.com/0Reliance/glassy-companion/releases/latest) has
+`glassy-companion-v2.22.0.zip`. Unzip it, open `chrome://extensions`, turn on **Developer mode**, click
+**Load unpacked** and choose the folder. A copy installed this way doesn't update by itself. The release also has
+`glassy-companion-v2.22.0-firefox.xpi`, for testing in Firefox: it goes when Firefox restarts.
 
 Then click the Glassy icon in your toolbar, choose **Connect**, and choose **Allow** in Glassy. An older
 Glassy asks for your email and password instead. For Clear, Glassy
