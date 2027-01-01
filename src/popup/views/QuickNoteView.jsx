@@ -76,7 +76,7 @@ export default function QuickNoteView() {
 // ── Daily Note Card ────────────────────────────────────────────────────────────
 
 function DailyNoteCard() {
-  const [daily, setDaily] = useState(null)   // { content, date, exists }
+  const [daily, setDaily] = useState(null)   // { content, date, exists, code?, message? }
   const [loading, setLoading] = useState(true)
   const [appendText, setAppendText] = useState('')
   const [appending, setAppending] = useState(false)
@@ -140,6 +140,10 @@ function DailyNoteCard() {
       ) : daily?.error ? (
         <div style={{ padding: '12px', borderRadius: 9, background: 'rgba(252,165,165,0.06)', border: '1px solid rgba(252,165,165,0.15)', fontSize: 11, color: '#fca5a5', lineHeight: 1.5 }}>
           {daily.error}
+        </div>
+      ) : daily?.code === 'PERIODIC_PLUGIN_MISSING' ? (
+        <div style={{ padding: '12px', borderRadius: 9, marginBottom: 12, background: 'rgba(252,211,77,0.06)', border: '1px solid rgba(252,211,77,0.2)', fontSize: 11, color: '#fcd34d', lineHeight: 1.5 }}>
+          {daily.message}
         </div>
       ) : daily?.content ? (
         <div style={{

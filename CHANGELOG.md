@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- **Saving to your Obsidian vault never replaces a file that is already there.** Two saves with the
+  same title, or a save named like one of your own notes, used to end with one file, and the older
+  one was gone. The new one is now saved beside it as "Title (1)". Saving the same page again
+  unchanged makes no second file.
+- **Notes with characters like # or % in the title reach the vault under their own name.**
+- **Adding to the daily note says what is missing.** Newer versions of Obsidian's Local REST API
+  plugin keep daily notes in a second plugin. When it isn't there, Capture names it, where it used
+  to say "Not found in vault". Needs a Glassy with the same fix.
+
 ## [2.22.0] — 2026-12-23 — Connect with Allow, and Capture finds Glassy Desktop by itself
 
 ### Added
